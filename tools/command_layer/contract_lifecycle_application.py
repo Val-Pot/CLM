@@ -675,6 +675,14 @@ class RecordContractWorkLog:
             raise CommandError("FORBIDDEN", "WorkLog contribution input must belong to the Executor")
         if contribution[1] not in ("SUBMITTED", "IN_REVIEW", "ACCEPTED"):
             raise CommandError("DOMAIN_INVARIANT", "ContributionInput is not in a loggable state")
+        # A distributed source becomes economically immutable as soon as an
+        # obligation is created. Reject reuse before binding the input to this
+        # WorkItem or writing either the WorkLog or WorkItem status.
+        if repositories.compensation.get_obligation_for_source(input_id) is not None:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "a ContributionInput already funds a CompensationObligation and cannot be logged for another WorkItem",
+            )
         rule = repositories.work.get_rule_for_work_item(mapping[1], contribution[2])
         if rule is None:
             raise CommandError("DOMAIN_INVARIANT", "published AgreementVersion has no matching ContributionType rule")
@@ -1043,6 +1051,14 @@ class AddSharedResultAllocationLine:
             context.project_id, allocation[1], input_id, participant_id,
         ):
             raise CommandError("DOMAIN_INVARIANT", "allocation source must be logged against this WorkItem by the same participant")
+        # The source must remain available for a single obligation. Checking
+        # here prevents a stale draft allocation from being extended after
+        # another command has already consumed its ContributionInput.
+        if repositories.compensation.get_obligation_for_source(input_id) is not None:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "a ContributionInput already funds a CompensationObligation and cannot enter another allocation",
+            )
         source = repositories.work.get_input_for_work_log(context.project_id, input_id)
         if source is None or source[0] != participant_id:
             raise CommandError("DOMAIN_INVARIANT", "allocation source participant mismatch")
