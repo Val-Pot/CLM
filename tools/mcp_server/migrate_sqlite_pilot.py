@@ -91,8 +91,11 @@ def _execute_complete_statement(connection: sqlite3.Connection, statement: str) 
     statement = statement.strip()
     if not statement.endswith(";"):
         statement += ";"
-    if not sqlite3.complete_statement(statement):
-        raise RuntimeError("Incomplete SQLite trigger statement: " + repr(statement[:1000]))
+    # sqlite_master stores trigger definitions without a guaranteed final
+    # delimiter. sqlite3.complete_statement() can report these stored forms
+    # as incomplete even after normalization, while Connection.execute()
+    # delegates the complete SQL grammar (including trigger-body semicolons)
+    # to SQLite and rejects genuinely malformed statements itself.
     connection.execute(statement)
 
 
