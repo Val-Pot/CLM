@@ -91,7 +91,7 @@ def _execute_complete_statement(connection: sqlite3.Connection, statement: str) 
                 connection.execute(buffer)
             buffer = ""
     if buffer.strip():
-        raise RuntimeError("Incomplete SQLite schema statement")
+        raise RuntimeError("Incomplete SQLite schema statement: " + repr(statement[-1200:]) + " | buffer=" + repr(buffer[-1200:]))
 
 
 def _rebuild_shared_result_allocations(connection: sqlite3.Connection, schema: str) -> None:
