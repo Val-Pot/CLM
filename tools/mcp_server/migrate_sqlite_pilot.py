@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMA = ROOT / "db" / "sqlite" / "schema.sql"
-MIGRATION_VERSION = 2026122901
+MIGRATION_VERSION = 2027010101
 TRIGGERS = (
     "trg_compensation_obligation_agreement_principal_cap",
     "trg_repayment_allocation_principal_cap",
@@ -33,6 +33,72 @@ def migration_statements(schema: str) -> dict[str, str]:
     return found
 
 
+def _schema_statement(schema: str, kind: str, name: str) -> str:
+    match = re.search(
+        rf"CREATE\\s+{kind}\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?{re.escape(name)}\\b.*?;",
+        schema, re.IGNORECASE | re.DOTALL,
+    )
+    if match is None:
+        raise RuntimeError(f"Current schema does not define required {kind.lower()} {name}")
+    return match.group(0)
+
+
+def _unique_index_columns(connection: sqlite3.Connection, table: str) -> set[tuple[str, ...]]:
+    result: set[tuple[str, ...]] = set()
+    for row in connection.execute(f"PRAGMA index_list({table})"):
+        if int(row[2]) != 1:
+            continue
+        result.add(tuple(
+            item[2] for item in connection.execute(f"PRAGMA index_info({row[1]})")
+        ))
+    return result
+
+
+def _rebuild_shared_result_allocations(connection: sqlite3.Connection, schema: str) -> None:
+    expected = ("project_id", "work_item_id", "agreement_contribution_rule_id", "allocation_version_no")
+    if expected in _unique_index_columns(connection, "shared_result_allocations"):
+        return
+
+    create_table = _schema_statement(schema, "TABLE", "shared_result_allocations")
+    create_table = re.sub(
+        r"^CREATE\\s+TABLE\\s+IF\\s+NOT\\s+EXISTS",
+        "CREATE TABLE", create_table, count=1, flags=re.IGNORECASE,
+    )
+    new_index = _schema_statement(
+        schema, "UNIQUE\\s+INDEX", "uq_shared_result_allocation_one_confirmed_per_rule",
+    )
+    columns = [
+        row[1] for row in connection.execute("PRAGMA table_info(shared_result_allocations)")
+    ]
+    if not columns:
+        raise RuntimeError("shared_result_allocations table is missing or has no columns")
+    saved_objects = list(connection.execute(
+        """SELECT type,name,sql FROM sqlite_master
+             WHERE tbl_name='shared_result_allocations'
+               AND type IN ('index','trigger') AND sql IS NOT NULL
+             ORDER BY CASE type WHEN 'index' THEN 0 ELSE 1 END,name"""
+    ))
+    connection.execute("DROP TABLE IF EXISTS shared_result_allocations_review7_new")
+    connection.execute(create_table.replace(
+        "CREATE TABLE shared_result_allocations",
+        "CREATE TABLE shared_result_allocations_review7_new", 1,
+    ))
+    names = ",".join('"' + name.replace('"', '""') + '"' for name in columns)
+    connection.execute(
+        f"INSERT INTO shared_result_allocations_review7_new ({names}) "
+        f"SELECT {names} FROM shared_result_allocations"
+    )
+    connection.execute("DROP TABLE shared_result_allocations")
+    connection.execute(
+        "ALTER TABLE shared_result_allocations_review7_new RENAME TO shared_result_allocations"
+    )
+    for kind, name, statement in saved_objects:
+        if name == "uq_shared_result_allocation_one_confirmed":
+            continue
+        connection.execute(statement)
+    connection.execute(new_index)
+
+
 def migrate(database: Path) -> Path | None:
     database = database.resolve()
     if not database.is_file():
@@ -40,14 +106,14 @@ def migrate(database: Path) -> Path | None:
     schema = SCHEMA.read_text(encoding="utf-8")
     statements = migration_statements(schema)
     connection = sqlite3.connect(database, timeout=15)
-    backup = database.with_name(database.name + ".pre-20261229-contract-lifecycle-upgrade")
+    backup = database.with_name(database.name + ".pre-20270101-review7-upgrade")
     try:
-        connection.execute("PRAGMA foreign_keys=ON")
+        connection.execute("PRAGMA foreign_keys=OFF")
         connection.execute("PRAGMA busy_timeout=15000")
         version = int(connection.execute("PRAGMA user_version").fetchone()[0])
         if version >= MIGRATION_VERSION:
             return None
-        required = {"repayment_policies", "compensation_obligations", "repayment_allocations", "project_participants", "agreement_version_confirmations"}
+        required = {"repayment_policies", "compensation_obligations", "repayment_allocations", "project_participants", "agreement_version_confirmations", "shared_result_allocations"}
         existing = {row[0] for row in connection.execute(
             "SELECT name FROM sqlite_master WHERE type='table'"
         )}
@@ -63,6 +129,7 @@ def migrate(database: Path) -> Path | None:
             backup_connection.close()
         connection.execute("BEGIN IMMEDIATE")
         try:
+            _rebuild_shared_result_allocations(connection, schema)
             for name, statement in statements.items():
                 connection.execute(f"DROP TRIGGER IF EXISTS {name}")
                 connection.execute(statement)
@@ -105,8 +172,15 @@ def migrate(database: Path) -> Path | None:
                        AND pp.user_id=NEW.confirmed_by_user_id
                   ) THEN RAISE(ABORT,'agreement re-consent actor is not the matching agreement party') END;
                 END""")
+            violations = connection.execute("PRAGMA foreign_key_check").fetchall()
+            if violations:
+                raise RuntimeError(
+                    "shared_result_allocations rebuild produced foreign-key violations: "
+                    + repr(violations[:10])
+                )
             connection.execute(f"PRAGMA user_version={MIGRATION_VERSION}")
             connection.commit()
+            connection.execute("PRAGMA foreign_keys=ON")
         except Exception:
             connection.rollback()
             # Keep the consistent pre-migration backup for diagnosis/recovery.
