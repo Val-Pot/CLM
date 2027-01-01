@@ -54,6 +54,19 @@ def _unique_index_columns(connection: sqlite3.Connection, table: str) -> set[tup
     return result
 
 
+def _execute_complete_statement(connection: sqlite3.Connection, statement: str) -> None:
+    """Execute one SQLite statement, including trigger bodies with internal semicolons."""
+    buffer = ""
+    for line in statement.splitlines(keepends=True):
+        buffer += line
+        if sqlite3.complete_statement(buffer):
+            if buffer.strip():
+                connection.execute(buffer)
+            buffer = ""
+    if buffer.strip():
+        raise RuntimeError("Incomplete SQLite schema statement")
+
+
 def _rebuild_shared_result_allocations(connection: sqlite3.Connection, schema: str) -> None:
     expected = ("project_id", "work_item_id", "agreement_contribution_rule_id", "allocation_version_no")
     if expected in _unique_index_columns(connection, "shared_result_allocations"):
@@ -112,7 +125,7 @@ def _rebuild_shared_result_allocations(connection: sqlite3.Connection, schema: s
         r"CREATE\s+TRIGGER\s+IF\s+NOT\s+EXISTS\s+\w+\b.*?\bON\s+shared_result_allocations\b.*?^\s*END\s*;",
         schema, re.IGNORECASE | re.DOTALL | re.MULTILINE,
     ):
-        connection.execute(match.group(0))
+        _execute_complete_statement(connection, match.group(0))
     canonical_trigger_names = {
         match.group(0).split()[5]
         for match in re.finditer(
@@ -122,7 +135,7 @@ def _rebuild_shared_result_allocations(connection: sqlite3.Connection, schema: s
     }
     for trigger_name, statement in dependent_triggers:
         if trigger_name not in canonical_trigger_names:
-            connection.execute(statement)
+            _execute_complete_statement(connection, statement)
 
 
 def migrate(database: Path) -> Path | None:
