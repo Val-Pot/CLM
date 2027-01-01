@@ -101,7 +101,7 @@ def _rebuild_shared_result_allocations(connection: sqlite3.Connection, schema: s
     # Some legacy databases may have had triggers added after their table was
     # created; rebuilding the table drops those triggers automatically.
     for match in re.finditer(
-        r"CREATE\\s+TRIGGER\\s+IF\\s+NOT\\s+EXISTS\\s+\\w+\\b.*?\\bON\\s+shared_result_allocations\\b.*?^\\s*END\\s*;",
+        r"CREATE\s+TRIGGER\s+IF\s+NOT\s+EXISTS\s+\w+\b.*?\bON\s+shared_result_allocations\b.*?^\s*END\s*;",
         schema, re.IGNORECASE | re.DOTALL | re.MULTILINE,
     ):
         connection.execute(match.group(0))
