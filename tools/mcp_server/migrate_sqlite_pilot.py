@@ -20,24 +20,15 @@ TRIGGERS = (
 
 
 def _schema_triggers(schema: str) -> list[str]:
-    """Extract complete CREATE TRIGGER statements without stopping at CASE END;."""
-    triggers: list[str] = []
-    buffer = ""
-    collecting = False
-    for line in schema.splitlines(keepends=True):
-        if not collecting:
-            if re.match(r"\s*CREATE\s+TRIGGER\b", line, re.IGNORECASE):
-                collecting = True
-                buffer = line
-            continue
-        buffer += line
-        if sqlite3.complete_statement(buffer):
-            triggers.append(buffer.strip())
-            buffer = ""
-            collecting = False
-    if collecting and buffer.strip():
-        raise RuntimeError("Incomplete CREATE TRIGGER statement in canonical SQLite schema")
-    return triggers
+    """Extract trigger definitions through their standalone outer END; line."""
+    return [
+        match.group(0).strip()
+        for match in re.finditer(
+            r"^\s*CREATE\s+TRIGGER\b.*?^\s*END\s*;",
+            schema,
+            re.IGNORECASE | re.DOTALL | re.MULTILINE,
+        )
+    ]
 
 
 def migration_statements(schema: str) -> dict[str, str]:
@@ -80,18 +71,8 @@ def _unique_index_columns(connection: sqlite3.Connection, table: str) -> set[tup
 
 
 def _execute_complete_statement(connection: sqlite3.Connection, statement: str) -> None:
-    """Execute one SQLite statement, including trigger bodies with internal semicolons."""
-    if not statement.endswith("\n"):
-        statement += "\n"
-    buffer = ""
-    for line in statement.splitlines(keepends=True):
-        buffer += line
-        if sqlite3.complete_statement(buffer):
-            if buffer.strip():
-                connection.execute(buffer)
-            buffer = ""
-    if buffer.strip():
-        raise RuntimeError("Incomplete SQLite schema statement: " + repr(statement[-1200:]) + " | buffer=" + repr(buffer[-1200:]))
+    """Execute a complete trigger statement already delimited by its outer END;."""
+    connection.execute(statement)
 
 
 def _rebuild_shared_result_allocations(connection: sqlite3.Connection, schema: str) -> None:
