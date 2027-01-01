@@ -82,7 +82,15 @@ def _unique_index_columns(connection: sqlite3.Connection, table: str) -> set[tup
 
 
 def _execute_complete_statement(connection: sqlite3.Connection, statement: str) -> None:
-    """Execute one complete trigger statement delimited by SQLite's parser."""
+    """Execute a complete trigger statement, including sqlite_master SQL.
+
+    SQLite stores CREATE TRIGGER text in sqlite_master without the final
+    delimiter. Canonical schema statements already include it; normalize both
+    forms before asking SQLite's parser to validate the statement.
+    """
+    statement = statement.strip()
+    if not statement.endswith(";"):
+        statement += ";"
     if not sqlite3.complete_statement(statement):
         raise RuntimeError("Incomplete SQLite trigger statement: " + repr(statement[:1000]))
     connection.execute(statement)
