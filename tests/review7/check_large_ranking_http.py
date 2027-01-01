@@ -9,6 +9,9 @@ import subprocess as sp
 import sys
 import tempfile
 import httpx
+import time
+import socket
+from contextlib import contextmanager
 
 root = Path.cwd()
 here = Path(__file__).resolve().parent
@@ -95,6 +98,44 @@ async def probes(config, database):
                   HTTP_bytes=observed, run_retry_get_largeGet=verdicts, stored=len(rows))
 
 
+@contextmanager
+def serve_with_diagnostics(command, cwd, environment, bind_port, log_path):
+    with open(log_path, "w+", encoding="utf-8") as log:
+        process = sp.Popen(command, cwd=cwd, env=environment,
+                           stdout=sp.DEVNULL, stderr=log, text=True)
+        try:
+            ready = False
+            for _ in range(200):
+                if process.poll() is not None:
+                    break
+                try:
+                    with socket.create_connection(("127.0.0.1", bind_port), timeout=0.1):
+                        ready = True
+                        break
+                except OSError:
+                    time.sleep(0.05)
+            if not ready:
+                log.flush()
+                log.seek(0)
+                raise RuntimeError("PPAM PHP server did not become ready: " + log.read())
+            yield process, log
+        except BaseException:
+            log.flush()
+            log.seek(0)
+            diagnostic = log.read()
+            if diagnostic:
+                raise RuntimeError("PPAM PHP server diagnostics: " + diagnostic)
+            raise
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except sp.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="clm-ppam-large-ranking-") as directory:
         database = str(Path(directory) / "temporary.sqlite")
@@ -106,8 +147,12 @@ def main():
             os.environ, PPAM_DB_PATH=database, PPAM_SERVICE_TOKEN=token,
             PPAM_IDENTITY_HMAC_SECRET=secret,
         )
-        with serve([php, "-S", f"127.0.0.1:{port_number}", "-t", "public", "public/index.php"],
-                   ppam, environment, port_number):
+        log_path = str(Path(directory) / "ppam-http.log")
+        with serve_with_diagnostics(
+            [php, "-d", "display_errors=1", "-d", "log_errors=1",
+             "-S", f"127.0.0.1:{port_number}", "-t", "public", "public/index.php"],
+            ppam, environment, port_number, log_path,
+        ):
             asyncio.run(probes(config, database))
     return int(failed > 0)
 
