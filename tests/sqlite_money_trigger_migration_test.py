@@ -38,6 +38,28 @@ class SQLitePilotMigrationTests(unittest.TestCase):
                 FOREIGN KEY(user_id) REFERENCES users(user_id)
             )""")
             db.execute("PRAGMA foreign_keys=ON")
+            # Recreate the historical shared-result allocation uniqueness:
+            # old databases allowed only one rule per WorkItem/version.
+            schema_text = (ROOT / "db/sqlite/schema.sql").read_text(encoding="utf-8")
+            import re
+            allocation_table = re.search(
+                r"CREATE TABLE IF NOT EXISTS shared_result_allocations\\s*\\(.*?^\\);",
+                schema_text, re.DOTALL | re.MULTILINE,
+            )
+            self.assertIsNotNone(allocation_table)
+            legacy_table = allocation_table.group(0).replace(
+                "UNIQUE (project_id, work_item_id, agreement_contribution_rule_id, allocation_version_no)",
+                "UNIQUE (project_id, work_item_id, allocation_version_no)",
+            )
+            db.commit()
+            db.execute("PRAGMA foreign_keys=OFF")
+            db.execute("DROP TABLE shared_result_allocations")
+            db.execute(legacy_table)
+            db.execute(
+                "CREATE UNIQUE INDEX uq_shared_result_allocation_one_confirmed "
+                "ON shared_result_allocations(project_id,work_item_id) WHERE status='CONFIRMED'"
+            )
+            db.execute("PRAGMA foreign_keys=ON")
             # Keep representative pre-existing business data in the legacy
             # database and its pre-migration backup. The migration must not
             # rebuild/drop unrelated rows while repairing schema objects.
@@ -85,6 +107,19 @@ class SQLitePilotMigrationTests(unittest.TestCase):
                 ).fetchone())
                 self.assertIsNotNone(db.execute(
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='agreement_version_reconfirmations'"
+                ).fetchone())
+                allocation_unique = []
+                for index in db.execute("PRAGMA index_list(shared_result_allocations)"):
+                    if index[2]:
+                        allocation_unique.append(tuple(
+                            row[2] for row in db.execute(f"PRAGMA index_info({index[1]})")
+                        ))
+                self.assertIn(
+                    ("project_id", "work_item_id", "agreement_contribution_rule_id", "allocation_version_no"),
+                    allocation_unique,
+                )
+                self.assertIsNotNone(db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='trg_shared_result_allocation_rule_insert'"
                 ).fetchone())
                 definitions = {
                     row[0]: row[1]
