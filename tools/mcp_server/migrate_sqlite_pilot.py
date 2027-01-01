@@ -35,7 +35,7 @@ def _schema_triggers(schema: str) -> list[str]:
             continue
         statement = candidate.strip()
         pending.clear()
-        if re.match(r"CREATE\s+TRIGGER\b", statement, re.IGNORECASE):
+        if re.search(r"CREATE\s+TRIGGER\b", statement, re.IGNORECASE):
             statements.append(statement)
     if "".join(pending).strip():
         raise RuntimeError("Incomplete SQL statement while extracting schema triggers")
@@ -45,7 +45,7 @@ def _schema_triggers(schema: str) -> list[str]:
 def migration_statements(schema: str) -> dict[str, str]:
     by_name: dict[str, str] = {}
     for statement in _schema_triggers(schema):
-        match = re.match(
+        match = re.search(
             r"CREATE\s+TRIGGER\s+IF\s+NOT\s+EXISTS\s+([A-Za-z0-9_]+)\b",
             statement,
             re.IGNORECASE,
@@ -144,7 +144,7 @@ def _rebuild_shared_result_allocations(connection: sqlite3.Connection, schema: s
         if re.search(r"\bON\s+shared_result_allocations\b", statement, re.IGNORECASE)
     ]
     canonical_trigger_names = {
-        re.match(
+        re.search(
             r"CREATE\s+TRIGGER\s+IF\s+NOT\s+EXISTS\s+([A-Za-z0-9_]+)\b",
             statement,
             re.IGNORECASE,
