@@ -55,6 +55,8 @@ class AgreementPrincipalReservationTests(unittest.TestCase):
         self.db.close()
 
     def reserve(self):
+        # Fixture writes are setup, not part of the UnitOfWork under test.
+        self.db.commit()
         with SQLiteUnitOfWork(self.db) as uow:
             repo = SQLiteCompensationRepository(uow)
             return repo.sum_agreement_reserved_principal(
@@ -103,6 +105,7 @@ class AgreementPrincipalReservationTests(unittest.TestCase):
                 "INSERT INTO shared_result_allocation_lines VALUES(?,?,?,?,?)",
                 (line_id, self.project, allocation_id, uid(40), value),
             )
+        self.db.commit()
         with SQLiteUnitOfWork(self.db) as uow:
             repo = SQLiteCompensationRepository(uow)
             amount = repo.sum_agreement_reserved_principal(
