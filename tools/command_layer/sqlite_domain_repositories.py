@@ -2715,6 +2715,44 @@ class SQLiteCompensationRepository(_WriteBase, CompensationRepository):
             (project_id, obligation_id),
         )
 
+    def sum_agreement_reserved_principal(
+        self, project_id: bytes, agreement_id: bytes, currency: str, *,
+        excluding_allocation_id: bytes | None = None,
+    ) -> Decimal:
+        """Sum obligations plus confirmed allocation lines not yet covered by an obligation.
+
+        Decimal aggregation is performed in Python because SQLite stores exact
+        monetary values as canonical decimal TEXT and REAL/SUM would lose precision.
+        """
+        obligations = self._all(
+            """SELECT o.principal
+                 FROM compensation_obligations o
+                 JOIN agreement_versions v ON v.agreement_version_id=o.agreement_version_id
+                WHERE o.project_id=? AND v.agreement_id=? AND o.currency=?""",
+            (project_id, agreement_id, currency),
+        )
+        total = sum((Decimal(row[0]) for row in obligations), Decimal("0.00"))
+        allocations = self._all(
+            """SELECT l.allocated_value
+                 FROM shared_result_allocation_lines l
+                 JOIN shared_result_allocations a
+                   ON a.project_id=l.project_id
+                  AND a.shared_result_allocation_id=l.shared_result_allocation_id
+                 JOIN agreement_versions v ON v.agreement_version_id=a.agreement_version_id
+                 JOIN repayment_policies rp ON rp.agreement_version_id=a.agreement_version_id
+                WHERE a.project_id=? AND v.agreement_id=? AND rp.currency=?
+                  AND a.status='CONFIRMED'
+                  AND (? IS NULL OR a.shared_result_allocation_id<>?)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM obligation_sources os
+                       WHERE os.contribution_input_id=l.contribution_input_id
+                  )
+                ORDER BY l.shared_result_allocation_line_id""",
+            (project_id, agreement_id, currency, excluding_allocation_id, excluding_allocation_id),
+        )
+        return total + sum((Decimal(row[0]) for row in allocations), Decimal("0.00"))
+
+
     def list_agreement_obligations(self, project_id: bytes, agreement_id: bytes, *, executor_participant_id: bytes | None = None) -> tuple[Any, ...]:
         return tuple(self._all(
             """SELECT o.obligation_id,o.currency,o.principal,o.paid,
