@@ -84,7 +84,7 @@ def _unique_index_columns(connection: sqlite3.Connection, table: str) -> set[tup
 def _execute_complete_statement(connection: sqlite3.Connection, statement: str) -> None:
     """Execute one complete trigger statement delimited by SQLite's parser."""
     if not sqlite3.complete_statement(statement):
-        raise RuntimeError("Incomplete SQLite trigger statement")
+        raise RuntimeError("Incomplete SQLite trigger statement: " + repr(statement[:1000]))
     connection.execute(statement)
 
 
