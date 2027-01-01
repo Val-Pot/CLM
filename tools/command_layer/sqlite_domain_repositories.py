@@ -3850,6 +3850,22 @@ class SQLiteContributionRepository(_WriteBase, ContributionRepository):
         return self._one("SELECT allocated_value FROM shared_result_allocation_lines WHERE shared_result_allocation_line_id=?",(line_id,))
 
     
+    def sum_confirmed_allocation_value(self, project_id: bytes, value_id: bytes) -> Decimal:
+        """Return the exact committed amount for one source value across all WorkItems."""
+        rows = self._all(
+            """SELECT l.allocated_value
+                 FROM shared_result_allocation_lines l
+                 JOIN shared_result_allocations a
+                   ON a.project_id=l.project_id
+                  AND a.shared_result_allocation_id=l.shared_result_allocation_id
+                WHERE l.project_id=? AND l.contribution_input_value_id=?
+                  AND a.status='CONFIRMED'
+                ORDER BY l.shared_result_allocation_line_id""",
+            (project_id, value_id),
+        )
+        return sum((Decimal(row[0]) for row in rows), Decimal("0.00"))
+
+
     def list_confirmed_allocation_facts_for_input(self, project_id: bytes, agreement_version_id: bytes, input_id: bytes) -> tuple[Any, ...]:
         rows = self._all(
             """SELECT l.shared_result_allocation_line_id,l.project_participant_id,
