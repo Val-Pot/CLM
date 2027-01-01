@@ -56,6 +56,8 @@ def _unique_index_columns(connection: sqlite3.Connection, table: str) -> set[tup
 
 def _execute_complete_statement(connection: sqlite3.Connection, statement: str) -> None:
     """Execute one SQLite statement, including trigger bodies with internal semicolons."""
+    if not statement.endswith("\n"):
+        statement += "\n"
     buffer = ""
     for line in statement.splitlines(keepends=True):
         buffer += line
