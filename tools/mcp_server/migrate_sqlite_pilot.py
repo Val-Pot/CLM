@@ -93,7 +93,7 @@ def _rebuild_shared_result_allocations(connection: sqlite3.Connection, schema: s
         "ALTER TABLE shared_result_allocations_review7_new RENAME TO shared_result_allocations"
     )
     for kind, name, statement in saved_objects:
-        if name == "uq_shared_result_allocation_one_confirmed":
+        if name in {"uq_shared_result_allocation_one_confirmed", "uq_shared_result_allocation_one_confirmed_per_rule"}:
             continue
         connection.execute(statement)
     connection.execute(new_index)
