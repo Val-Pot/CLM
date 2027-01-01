@@ -154,6 +154,24 @@ def _confirmation_parameterized_hash(repositories, version_id, raw_text_hash, pa
 
 
 
+def _assert_shared_result_rule_compatibility(repositories, version_id):
+    repayment_policy = repositories.agreements.get_repayment_policy(version_id)
+    if repayment_policy is None:
+        raise CommandError(
+            "DOMAIN_INVARIANT",
+            "AgreementVersion cannot be validated before its repayment policy is configured",
+        )
+    for contribution_rule in repositories.agreements.list_contribution_rules(version_id):
+        if contribution_rule[6] == 1 and (
+            contribution_rule[7] != repayment_policy[0]
+            or contribution_rule[8] != "CONTRACTUAL_VALUE"
+        ):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "shared-result allocation rules must use the AgreementVersion repayment currency and CONTRACTUAL_VALUE role; conversion is unsupported",
+            )
+
+
 class ConfirmAgreementVersion:
     def __init__(self, clock, id_factory=None):
         self.clock, self.id_factory = clock, id_factory
@@ -178,16 +196,7 @@ class ConfirmAgreementVersion:
             raise CommandError("DOMAIN_INVARIANT", "AgreementVersion cannot be confirmed before its repayment policy is configured")
         if not repositories.agreements.list_contribution_rules(version_id):
             raise CommandError("DOMAIN_INVARIANT", "AgreementVersion cannot be confirmed before at least one ContributionType accounting rule is configured")
-        repayment_policy = repositories.agreements.get_repayment_policy(version_id)
-        for contribution_rule in repositories.agreements.list_contribution_rules(version_id):
-            if contribution_rule[6] == 1 and (
-                contribution_rule[7] != repayment_policy[0]
-                or contribution_rule[8] != "CONTRACTUAL_VALUE"
-            ):
-                raise CommandError(
-                    "DOMAIN_INVARIANT",
-                    "shared-result allocation rules must use the AgreementVersion repayment currency and CONTRACTUAL_VALUE role; conversion is unsupported",
-                )
+        _assert_shared_result_rule_compatibility(repositories, version_id)
         confirmation_hash = _confirmation_parameterized_hash(repositories, version_id, version[2], version[3])
         if confirmation_hash.hex() != expected_snapshot_hash.lower():
             raise CommandError("STATE_CONFLICT", "AgreementVersion conditions changed after they were read; reload the summary and obtain fresh consent")
@@ -281,6 +290,7 @@ class PublishAgreementVersion:
             raise CommandError("FORBIDDEN", "only the Founder party may publish an AgreementVersion")
         if not repositories.agreements.has_repayment_policy(version_id):
             raise CommandError("DOMAIN_INVARIANT", "published contract requires an immutable repayment policy")
+        _assert_shared_result_rule_compatibility(repositories, version_id)
         if not repositories.agreements.list_contribution_rules(version_id):
             raise CommandError("DOMAIN_INVARIANT", "published contract requires at least one ContributionType accounting rule")
         if version[0] == "ACTIVE":
@@ -665,6 +675,14 @@ class RecordContractWorkLog:
             raise CommandError("FORBIDDEN", "WorkLog contribution input must belong to the Executor")
         if contribution[1] not in ("SUBMITTED", "IN_REVIEW", "ACCEPTED"):
             raise CommandError("DOMAIN_INVARIANT", "ContributionInput is not in a loggable state")
+        # A distributed source becomes economically immutable as soon as an
+        # obligation is created. Reject reuse before binding the input to this
+        # WorkItem or writing either the WorkLog or WorkItem status.
+        if repositories.compensation.get_obligation_for_source(input_id) is not None:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "a ContributionInput already funds a CompensationObligation and cannot be logged for another WorkItem",
+            )
         rule = repositories.work.get_rule_for_work_item(mapping[1], contribution[2])
         if rule is None:
             raise CommandError("DOMAIN_INVARIANT", "published AgreementVersion has no matching ContributionType rule")
@@ -1033,6 +1051,14 @@ class AddSharedResultAllocationLine:
             context.project_id, allocation[1], input_id, participant_id,
         ):
             raise CommandError("DOMAIN_INVARIANT", "allocation source must be logged against this WorkItem by the same participant")
+        # The source must remain available for a single obligation. Checking
+        # here prevents a stale draft allocation from being extended after
+        # another command has already consumed its ContributionInput.
+        if repositories.compensation.get_obligation_for_source(input_id) is not None:
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "a ContributionInput already funds a CompensationObligation and cannot enter another allocation",
+            )
         source = repositories.work.get_input_for_work_log(context.project_id, input_id)
         if source is None or source[0] != participant_id:
             raise CommandError("DOMAIN_INVARIANT", "allocation source participant mismatch")
@@ -1131,14 +1157,31 @@ class ConfirmSharedResultAllocation:
         if not lines:
             raise CommandError("DOMAIN_INVARIANT", "allocation requires at least one line")
         total = Decimal("0.00")
+        proposed_by_value = {}
+        source_values = {}
         for line in lines:
             amount = _amount(line[4], "allocated_value")
             if amount <= 0 or line[5] != allocation[6]:
                 raise CommandError("DOMAIN_INVARIANT", "allocation line has an invalid amount or dimension")
             total += amount
             source_value = repositories.contributions.get_input_value(line[2], line[3])
-            if source_value is None or amount > _amount(source_value[0], "source value"):
-                raise CommandError("DOMAIN_INVARIANT", "allocation line exceeds its source value")
+            if source_value is None:
+                raise CommandError("DOMAIN_INVARIANT", "allocation source value is missing")
+            proposed_by_value[line[3]] = proposed_by_value.get(line[3], Decimal("0.00")) + amount
+            source_values[line[3]] = _amount(source_value[0], "source value")
+        # A ContributionInputValue may be split across WorkItems and rules.
+        # Recheck the aggregate at confirmation, inside the command UoW, so
+        # independently-created drafts cannot over-allocate the same result.
+        for value_id, proposed in proposed_by_value.items():
+            committed = repositories.contributions.sum_confirmed_allocation_value(
+                context.project_id, value_id,
+                excluding_allocation_id=allocation[12],
+            )
+            if committed + proposed > source_values[value_id]:
+                raise CommandError(
+                    "DOMAIN_INVARIANT",
+                    "confirmed shared-result allocations across WorkItems cannot exceed the source value",
+                )
         header_total = _amount(allocation[5], "total_value")
         policy = repositories.agreements.get_repayment_policy(allocation[2])
         if policy is None:
@@ -1152,6 +1195,15 @@ class ConfirmSharedResultAllocation:
             raise CommandError(
                 "DOMAIN_INVARIANT",
                 "shared-result allocation cannot exceed the AgreementVersion repayment principal",
+            )
+        agreement_reserved = repositories.compensation.sum_agreement_reserved_principal(
+            context.project_id, agreement_id, policy[0],
+            excluding_allocation_id=allocation[12],
+        )
+        if agreement_reserved + header_total > _amount(policy[1], "repayment principal"):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "confirmed allocations and existing obligations would exceed the Agreement principal limit",
             )
         if total > header_total or (rule[9] == 1 and total != header_total):
             raise CommandError("DOMAIN_INVARIANT", "allocation lines must not exceed the total and must equal it when full allocation is required")
@@ -1257,6 +1309,24 @@ class CreateCompensationObligation:
             principal = _amount(payload["principal"], "principal")
         if principal <= 0:
             raise CommandError("DOMAIN_INVARIANT", "obligation principal allocation must be positive")
+        # For ordinary (non-allocated) inputs, the new obligation adds fresh
+        # principal. Shared-result lines are already reserved while confirmed
+        # and are converted to this obligation without being counted twice.
+        reserved = repositories.compensation.sum_agreement_reserved_principal(
+            context.project_id, agreement_id, policy[0],
+        )
+        if not any(flag == 1 for flag in shared_flags) and reserved + principal > _amount(
+            policy[1], "repayment principal",
+        ):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "new CompensationObligation would exceed the Agreement principal limit",
+            )
+        if reserved > _amount(policy[1], "repayment principal"):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "existing obligations and confirmed allocations already exceed the Agreement principal limit",
+            )
         repositories.compensation.create_obligation({
             "id": obligation_id, "project_id": context.project_id,
             "agreement_version_id": version_id, "executor_participant_id": executor_id,

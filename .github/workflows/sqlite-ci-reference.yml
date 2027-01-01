@@ -9,6 +9,7 @@ on:
       - implementation/labor-compensation-scopes-multisource
       - implementation/labor-compensation-mcp-e2e
       - implementation/participant-matching-session
+      - fix/review-7-complete
   pull_request:
     branches:
       - physical/mysql-design

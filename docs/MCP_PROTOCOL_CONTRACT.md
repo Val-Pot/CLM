@@ -142,6 +142,18 @@ are maintained in `docs/CLM_PPAM_PRODUCTION_INTEGRATION.md` and
 `tests/mcp/test_ppam_gateway.py` / `tests/mcp/test_ppam_internal_client.py`.
 No PPAM operation is thereby approved for public MCP exposure.
 
+The signed private PPAM HTTP client applies a bounded response-body budget
+before decoding JSON. Its default maximum is 4 MiB, which accommodates the
+supported 100-candidate by 100-rule ranking envelope; deployments may configure
+a stricter limit. A response exceeding the configured budget is rejected and
+is never partially decoded or treated as a successful ranking. The limit is
+enforced consistently for initial ranking responses, idempotent replay, and
+ranking reads. This is an internal CLM-to-PPAM application transport constraint,
+not a change to MCP framing, public tool schemas, or the production allow-list.
+The 100-by-100 response-size and replay/read behavior is covered by
+`tests/mcp/test_ppam_client_response_budget.py` and the paired bridge
+regressions.
+
 ## 7. Results and errors
 
 - Successful tools return the operation-specific structured DTO, plus SDK content representation as defined by the server implementation.

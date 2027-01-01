@@ -21,7 +21,8 @@ class PPAMBilateralNegotiationContractTests(unittest.TestCase):
     def test_contract_keeps_counterproposal_out_of_production_allowlist(self):
         source = CONTRACT.read_text(encoding="utf-8")
         self.assertIn("PPAM bilateral negotiation E2E (CI-only)", source)
-        self.assertIn("not part of the production tool catalogue or production allow-list", source)
+        normalized = " ".join(source.split())
+        self.assertIn("not part of the production tool catalogue or production allow-list", normalized)
         self.assertIn("superseded proposal revision cannot be accepted", source)
 
 

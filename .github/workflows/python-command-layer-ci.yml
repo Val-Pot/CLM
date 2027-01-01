@@ -2,7 +2,7 @@ name: Python Command Layer CI harness
 
 on:
   push:
-    branches: [pilot-guard, physical/mysql-design, ci/python-command-layer-harness, implementation/contract-economic-lifecycle, implementation/labor-compensation-lifecycle, implementation/labor-compensation-scopes-multisource, implementation/labor-compensation-mcp-e2e, implementation/participant-matching-session, integration/ppam-production-client]
+    branches: [pilot-guard, physical/mysql-design, ci/python-command-layer-harness, implementation/contract-economic-lifecycle, implementation/labor-compensation-lifecycle, implementation/labor-compensation-scopes-multisource, implementation/labor-compensation-mcp-e2e, implementation/participant-matching-session, integration/ppam-production-client, fix/review-7-complete]
     paths:
       - 'tools/command_layer/**'
       - 'tests/contribution_review_command_contract_test.py'
@@ -47,6 +47,7 @@ on:
       - 'docs/DEPLOYMENT_CHECKLIST_RU.md'
       - 'tests/mcp/test_server_pilot_deployment_assets.py'
       - 'tests/review/**'
+      - 'tests/review7/**'
   pull_request:
     paths:
       - 'tests/application_architecture_inventory_contract_test.py'
@@ -77,6 +78,7 @@ on:
       - 'docs/DEPLOYMENT_CHECKLIST_RU.md'
       - 'tests/mcp/test_server_pilot_deployment_assets.py'
       - 'tests/review/**'
+      - 'tests/review7/**'
   workflow_dispatch:
     inputs:
       run_full_windows_regression:
@@ -143,7 +145,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Val-Pot/CLM-PPAM
-          ref: 874066ea8ebfd573c3ebaed2b5428077e21a8e87
+          ref: f9c4cfdc92f8f372d683461cba73cea588592171
           path: CLM-PPAM
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -158,7 +160,15 @@ jobs:
       - name: Install CLM MCP test dependencies
         run: python -m pip install -r CLM/requirements-server-pilot.txt
       - name: Run CLM to PPAM HTTP/MCP bridge regression scenarios
-        run: python CLM/tests/review/check_bridge.py
+        env:
+          CLM_CANDIDATE_SHA: ${{ github.sha }}
+          PPAM_CANDIDATE_SHA: f9c4cfdc92f8f372d683461cba73cea588592171
+        run: |
+          echo "CLM candidate SHA: $CLM_CANDIDATE_SHA"
+          echo "PPAM candidate SHA: $PPAM_CANDIDATE_SHA"
+          python CLM/tests/review/check_bridge.py
+      - name: Validate 100x100 PPAM ranking through the default CLM client
+        run: python CLM/tests/review7/check_large_ranking_http.py
 
   command-layer-contract:
     runs-on: ubuntu-latest
@@ -183,7 +193,7 @@ jobs:
       - name: Compile Python sources
         run: python -m compileall -q tools/command_layer tools/mcp_server tests/command_layer tests/mcp tests/acl tests/production_economic_application_contract_test.py tests/labor_compensation_domain_test.py tests/matching_aggregates_test.py
       - name: Validate signed PPAM client, gateway and CI MCP contracts
-        run: PYTHONPATH=. python -m unittest tests.mcp.test_ppam_internal_client tests.mcp.test_ppam_gateway tests.mcp.test_ppam_ci_strict_arguments -v
+        run: PYTHONPATH=. python -m unittest tests.mcp.test_ppam_internal_client tests.mcp.test_ppam_client_response_budget tests.mcp.test_ppam_gateway tests.mcp.test_ppam_ci_strict_arguments -v
       - name: Validate local MCP pilot authentication adapter
         run: PYTHONPATH=. python -m unittest tests.mcp.test_local_pilot_auth -v
       - name: Validate standalone local MCP pilot launcher and two-agent client path

@@ -34,7 +34,7 @@ class PPAMClientConfig:
     identity_hmac_secret: bytes
     timeout_seconds: float = 3.0
     connect_timeout_seconds: float = 1.0
-    max_response_bytes: int = 1_048_576
+    max_response_bytes: int = 4_194_304
 
     def __post_init__(self) -> None:
         if not self.base_url.startswith("https://") and not self.base_url.startswith("http://127.0.0.1"):
