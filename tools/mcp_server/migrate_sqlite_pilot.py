@@ -35,7 +35,7 @@ def migration_statements(schema: str) -> dict[str, str]:
 
 def _schema_statement(schema: str, kind: str, name: str) -> str:
     match = re.search(
-        rf"CREATE\s+{kind}\s+(?:IF\s+NOT\s+EXISTS\s+)?{re.escape(name)}\\b.*?;",
+        rf"CREATE\s+{kind}\s+(?:IF\s+NOT\s+EXISTS\s+)?{re.escape(name)}\b.*?;",
         schema, re.IGNORECASE | re.DOTALL,
     )
     if match is None:
