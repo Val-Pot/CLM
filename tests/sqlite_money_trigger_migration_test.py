@@ -43,7 +43,7 @@ class SQLitePilotMigrationTests(unittest.TestCase):
             schema_text = (ROOT / "db/sqlite/schema.sql").read_text(encoding="utf-8")
             import re
             allocation_table = re.search(
-                r"CREATE TABLE IF NOT EXISTS shared_result_allocations\\s*\\(.*?^\\);",
+                r"CREATE TABLE IF NOT EXISTS shared_result_allocations\s*\(.*?^\);",
                 schema_text, re.DOTALL | re.MULTILINE,
             )
             self.assertIsNotNone(allocation_table)
