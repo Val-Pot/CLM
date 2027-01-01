@@ -34,3 +34,15 @@ foreach ($payload['roleAssignmentIds'] as $index => $roleId) {
     $disclosures->appendRevision(new DisclosureGrant('g-' . $person, 1, $person, 'project', $roleId,
         $properties, [DisclosurePurpose::MATCHING], SINCE, null, $person), SINCE);
 }
+
+$app = new PPAMApplicationService($pdo, $store, $disclosures, $ids);
+$batch = $app->createMatchingBatch(ISSUER, BUYER, [
+    'roleAssignmentIds' => $payload['roleAssignmentIds'],
+    'requirementProfileId' => 'profile',
+    'requirementProfileVersion' => 1,
+    'evaluationInstant' => '2025-01-01T00:00:00Z',
+], 'review7-large-batch');
+echo json_encode([
+    'batchId' => $batch['batchId'],
+    'matchingRunIds' => array_column($batch['matchingRuns'], 'runId'),
+], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), PHP_EOL;
