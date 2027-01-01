@@ -56,7 +56,7 @@ function seed(\PDO $pdo, ?RequirementProperty $term = null, mixed $value = 30): 
     }
     $match = $app->createMatchingRun(ISSUER, BUYER, ['roleAssignmentId' => 'role',
         'requirementProfileId' => 'profile', 'requirementProfileVersion' => 1,
-        'evaluationInstant' => gmdate('Y-m-d\\TH:i:s\\Z', time() - 60)], 'match');
+        'evaluationInstant' => gmdate('Y-m-d\TH:i:s\Z', time() - 60)], 'match');
     $opened = $app->startNegotiation(ISSUER, BUYER, selection($app,$match['runId']), 'start');
     return [$app, $opened['sessionId'], $match];
 }
