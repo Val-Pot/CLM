@@ -1196,6 +1196,15 @@ class ConfirmSharedResultAllocation:
                 "DOMAIN_INVARIANT",
                 "shared-result allocation cannot exceed the AgreementVersion repayment principal",
             )
+        agreement_reserved = repositories.compensation.sum_agreement_reserved_principal(
+            context.project_id, agreement_id, policy[0],
+            excluding_allocation_id=allocation[12],
+        )
+        if agreement_reserved + header_total > _amount(policy[1], "repayment principal"):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "confirmed allocations and existing obligations would exceed the Agreement principal limit",
+            )
         if total > header_total or (rule[9] == 1 and total != header_total):
             raise CommandError("DOMAIN_INVARIANT", "allocation lines must not exceed the total and must equal it when full allocation is required")
         previous_id = allocation[12]
@@ -1300,6 +1309,24 @@ class CreateCompensationObligation:
             principal = _amount(payload["principal"], "principal")
         if principal <= 0:
             raise CommandError("DOMAIN_INVARIANT", "obligation principal allocation must be positive")
+        # For ordinary (non-allocated) inputs, the new obligation adds fresh
+        # principal. Shared-result lines are already reserved while confirmed
+        # and are converted to this obligation without being counted twice.
+        reserved = repositories.compensation.sum_agreement_reserved_principal(
+            context.project_id, agreement_id, policy[0],
+        )
+        if not any(flag == 1 for flag in shared_flags) and reserved + principal > _amount(
+            policy[1], "repayment principal",
+        ):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "new CompensationObligation would exceed the Agreement principal limit",
+            )
+        if reserved > _amount(policy[1], "repayment principal"):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "existing obligations and confirmed allocations already exceed the Agreement principal limit",
+            )
         repositories.compensation.create_obligation({
             "id": obligation_id, "project_id": context.project_id,
             "agreement_version_id": version_id, "executor_participant_id": executor_id,
