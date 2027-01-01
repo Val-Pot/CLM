@@ -19,17 +19,42 @@ TRIGGERS = (
 )
 
 
+def _schema_triggers(schema: str) -> list[str]:
+    """Extract complete CREATE TRIGGER statements without stopping at CASE END;."""
+    triggers: list[str] = []
+    buffer = ""
+    collecting = False
+    for line in schema.splitlines(keepends=True):
+        if not collecting:
+            if re.match(r"\s*CREATE\s+TRIGGER\b", line, re.IGNORECASE):
+                collecting = True
+                buffer = line
+            continue
+        buffer += line
+        if sqlite3.complete_statement(buffer):
+            triggers.append(buffer.strip())
+            buffer = ""
+            collecting = False
+    if collecting and buffer.strip():
+        raise RuntimeError("Incomplete CREATE TRIGGER statement in canonical SQLite schema")
+    return triggers
+
+
 def migration_statements(schema: str) -> dict[str, str]:
+    by_name: dict[str, str] = {}
+    for statement in _schema_triggers(schema):
+        match = re.match(
+            r"CREATE\s+TRIGGER\s+IF\s+NOT\s+EXISTS\s+([A-Za-z0-9_]+)\b",
+            statement,
+            re.IGNORECASE,
+        )
+        if match:
+            by_name[match.group(1)] = statement
     found: dict[str, str] = {}
     for name in TRIGGERS:
-        match = re.search(
-            rf"CREATE\s+TRIGGER\s+IF\s+NOT\s+EXISTS\s+{re.escape(name)}\b.*?^\s*END\s*;",
-            schema,
-            re.IGNORECASE | re.DOTALL | re.MULTILINE,
-        )
-        if match is None:
+        if name not in by_name:
             raise RuntimeError(f"Current schema does not define required trigger {name}")
-        found[name] = match.group(0)
+        found[name] = by_name[name]
     return found
 
 
@@ -123,18 +148,20 @@ def _rebuild_shared_result_allocations(connection: sqlite3.Connection, schema: s
     # Recreate every trigger defined by the canonical schema for this table.
     # Some legacy databases may have had triggers added after their table was
     # created; rebuilding the table drops those triggers automatically.
-    for match in re.finditer(
-        r"CREATE\s+TRIGGER\s+IF\s+NOT\s+EXISTS\s+\w+\b.*?\bON\s+shared_result_allocations\b.*?^\s*END\s*;",
-        schema, re.IGNORECASE | re.DOTALL | re.MULTILINE,
-    ):
-        _execute_complete_statement(connection, match.group(0))
+    canonical_triggers = [
+        statement for statement in _schema_triggers(schema)
+        if re.search(r"\bON\s+shared_result_allocations\b", statement, re.IGNORECASE)
+    ]
     canonical_trigger_names = {
-        match.group(0).split()[5]
-        for match in re.finditer(
-            r"CREATE\s+TRIGGER\s+IF\s+NOT\s+EXISTS\s+\w+\b.*?\bON\s+shared_result_allocations\b.*?^\s*END\s*;",
-            schema, re.IGNORECASE | re.DOTALL | re.MULTILINE,
-        )
+        re.match(
+            r"CREATE\s+TRIGGER\s+IF\s+NOT\s+EXISTS\s+([A-Za-z0-9_]+)\b",
+            statement,
+            re.IGNORECASE,
+        ).group(1)
+        for statement in canonical_triggers
     }
+    for statement in canonical_triggers:
+        _execute_complete_statement(connection, statement)
     for trigger_name, statement in dependent_triggers:
         if trigger_name not in canonical_trigger_names:
             _execute_complete_statement(connection, statement)
