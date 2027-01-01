@@ -1175,6 +1175,7 @@ class ConfirmSharedResultAllocation:
         for value_id, proposed in proposed_by_value.items():
             committed = repositories.contributions.sum_confirmed_allocation_value(
                 context.project_id, value_id,
+                excluding_allocation_id=allocation[12],
             )
             if committed + proposed > source_values[value_id]:
                 raise CommandError(
