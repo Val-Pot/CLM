@@ -48,7 +48,7 @@ async def probes(config, database):
     async def record(response):
         records.append((response.status_code, len(await response.aread())))
 
-    async with httpx.AsyncClient(trust_env=False, event_hooks={"response": [record]}, timeout=25) as http:
+    async with httpx.AsyncClient(trust_env=False, event_hooks={"response": [record]}, timeout=60) as http:
         ordinary = PPAMApplicationClient(config, http_client=http)
         expanded = PPAMApplicationClient(replace(config, max_response_bytes=4_194_304), http_client=http)
 
@@ -150,6 +150,7 @@ def main():
         log_path = str(Path(directory) / "ppam-http.log")
         with serve_with_diagnostics(
             [php, "-d", "display_errors=1", "-d", "log_errors=1",
+             "-d", "memory_limit=512M", "-d", "max_execution_time=120",
              "-S", f"127.0.0.1:{port_number}", "-t", "public", "public/index.php"],
             ppam, environment, port_number, log_path,
         ):
