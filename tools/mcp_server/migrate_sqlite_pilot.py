@@ -78,6 +78,14 @@ def _rebuild_shared_result_allocations(connection: sqlite3.Connection, schema: s
                AND type IN ('index','trigger') AND sql IS NOT NULL
              ORDER BY CASE type WHEN 'index' THEN 0 ELSE 1 END,name"""
     ))
+    dependent_triggers = list(connection.execute(
+        """SELECT name,sql FROM sqlite_master
+             WHERE type='trigger' AND sql IS NOT NULL
+               AND lower(sql) LIKE '%shared_result_allocations%'"""
+    ))
+    for trigger_name, _ in dependent_triggers:
+        safe_name = trigger_name.replace('"', '""')
+        connection.execute(f'DROP TRIGGER IF EXISTS "{safe_name}"')
     connection.execute("DROP TABLE IF EXISTS shared_result_allocations_review7_new")
     connection.execute(create_table.replace(
         "CREATE TABLE shared_result_allocations",
@@ -105,6 +113,16 @@ def _rebuild_shared_result_allocations(connection: sqlite3.Connection, schema: s
         schema, re.IGNORECASE | re.DOTALL | re.MULTILINE,
     ):
         connection.execute(match.group(0))
+    canonical_trigger_names = {
+        match.group(0).split()[5]
+        for match in re.finditer(
+            r"CREATE\\s+TRIGGER\\s+IF\\s+NOT\\s+EXISTS\\s+\\w+\\b.*?\\bON\\s+shared_result_allocations\\b.*?^\\s*END\\s*;",
+            schema, re.IGNORECASE | re.DOTALL | re.MULTILINE,
+        )
+    }
+    for trigger_name, statement in dependent_triggers:
+        if trigger_name not in canonical_trigger_names:
+            connection.execute(statement)
 
 
 def migrate(database: Path) -> Path | None:
