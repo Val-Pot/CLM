@@ -116,7 +116,7 @@ def _rebuild_shared_result_allocations(connection: sqlite3.Connection, schema: s
     canonical_trigger_names = {
         match.group(0).split()[5]
         for match in re.finditer(
-            r"CREATE\\s+TRIGGER\\s+IF\\s+NOT\\s+EXISTS\\s+\\w+\\b.*?\\bON\\s+shared_result_allocations\\b.*?^\\s*END\\s*;",
+            r"CREATE\s+TRIGGER\s+IF\s+NOT\s+EXISTS\s+\w+\b.*?\bON\s+shared_result_allocations\b.*?^\s*END\s*;",
             schema, re.IGNORECASE | re.DOTALL | re.MULTILINE,
         )
     }
