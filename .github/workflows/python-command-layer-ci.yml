@@ -47,6 +47,7 @@ on:
       - 'docs/DEPLOYMENT_CHECKLIST_RU.md'
       - 'tests/mcp/test_server_pilot_deployment_assets.py'
       - 'tests/review/**'
+      - 'tests/review7/**'
   pull_request:
     paths:
       - 'tests/application_architecture_inventory_contract_test.py'
@@ -77,6 +78,7 @@ on:
       - 'docs/DEPLOYMENT_CHECKLIST_RU.md'
       - 'tests/mcp/test_server_pilot_deployment_assets.py'
       - 'tests/review/**'
+      - 'tests/review7/**'
   workflow_dispatch:
     inputs:
       run_full_windows_regression:
@@ -165,6 +167,8 @@ jobs:
           echo "CLM candidate SHA: $CLM_CANDIDATE_SHA"
           echo "PPAM candidate SHA: $PPAM_CANDIDATE_SHA"
           python CLM/tests/review/check_bridge.py
+      - name: Validate 100x100 PPAM ranking through the default CLM client
+        run: python CLM/tests/review7/check_large_ranking_http.py
 
   command-layer-contract:
     runs-on: ubuntu-latest
