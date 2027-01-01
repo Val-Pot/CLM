@@ -154,6 +154,24 @@ def _confirmation_parameterized_hash(repositories, version_id, raw_text_hash, pa
 
 
 
+def _assert_shared_result_rule_compatibility(repositories, version_id):
+    repayment_policy = repositories.agreements.get_repayment_policy(version_id)
+    if repayment_policy is None:
+        raise CommandError(
+            "DOMAIN_INVARIANT",
+            "AgreementVersion cannot be validated before its repayment policy is configured",
+        )
+    for contribution_rule in repositories.agreements.list_contribution_rules(version_id):
+        if contribution_rule[6] == 1 and (
+            contribution_rule[7] != repayment_policy[0]
+            or contribution_rule[8] != "CONTRACTUAL_VALUE"
+        ):
+            raise CommandError(
+                "DOMAIN_INVARIANT",
+                "shared-result allocation rules must use the AgreementVersion repayment currency and CONTRACTUAL_VALUE role; conversion is unsupported",
+            )
+
+
 class ConfirmAgreementVersion:
     def __init__(self, clock, id_factory=None):
         self.clock, self.id_factory = clock, id_factory
@@ -178,16 +196,7 @@ class ConfirmAgreementVersion:
             raise CommandError("DOMAIN_INVARIANT", "AgreementVersion cannot be confirmed before its repayment policy is configured")
         if not repositories.agreements.list_contribution_rules(version_id):
             raise CommandError("DOMAIN_INVARIANT", "AgreementVersion cannot be confirmed before at least one ContributionType accounting rule is configured")
-        repayment_policy = repositories.agreements.get_repayment_policy(version_id)
-        for contribution_rule in repositories.agreements.list_contribution_rules(version_id):
-            if contribution_rule[6] == 1 and (
-                contribution_rule[7] != repayment_policy[0]
-                or contribution_rule[8] != "CONTRACTUAL_VALUE"
-            ):
-                raise CommandError(
-                    "DOMAIN_INVARIANT",
-                    "shared-result allocation rules must use the AgreementVersion repayment currency and CONTRACTUAL_VALUE role; conversion is unsupported",
-                )
+        _assert_shared_result_rule_compatibility(repositories, version_id)
         confirmation_hash = _confirmation_parameterized_hash(repositories, version_id, version[2], version[3])
         if confirmation_hash.hex() != expected_snapshot_hash.lower():
             raise CommandError("STATE_CONFLICT", "AgreementVersion conditions changed after they were read; reload the summary and obtain fresh consent")
@@ -281,6 +290,7 @@ class PublishAgreementVersion:
             raise CommandError("FORBIDDEN", "only the Founder party may publish an AgreementVersion")
         if not repositories.agreements.has_repayment_policy(version_id):
             raise CommandError("DOMAIN_INVARIANT", "published contract requires an immutable repayment policy")
+        _assert_shared_result_rule_compatibility(repositories, version_id)
         if not repositories.agreements.list_contribution_rules(version_id):
             raise CommandError("DOMAIN_INVARIANT", "published contract requires at least one ContributionType accounting rule")
         if version[0] == "ACTIVE":
