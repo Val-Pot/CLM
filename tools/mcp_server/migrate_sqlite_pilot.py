@@ -35,7 +35,7 @@ def migration_statements(schema: str) -> dict[str, str]:
 
 def _schema_statement(schema: str, kind: str, name: str) -> str:
     match = re.search(
-        rf"CREATE\\s+{kind}\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?{re.escape(name)}\\b.*?;",
+        rf"CREATE\s+{kind}\s+(?:IF\s+NOT\s+EXISTS\s+)?{re.escape(name)}\\b.*?;",
         schema, re.IGNORECASE | re.DOTALL,
     )
     if match is None:
@@ -61,11 +61,11 @@ def _rebuild_shared_result_allocations(connection: sqlite3.Connection, schema: s
 
     create_table = _schema_statement(schema, "TABLE", "shared_result_allocations")
     create_table = re.sub(
-        r"^CREATE\\s+TABLE\\s+IF\\s+NOT\\s+EXISTS",
+        r"^CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS",
         "CREATE TABLE", create_table, count=1, flags=re.IGNORECASE,
     )
     new_index = _schema_statement(
-        schema, "UNIQUE\\s+INDEX", "uq_shared_result_allocation_one_confirmed_per_rule",
+        schema, "UNIQUE\s+INDEX", "uq_shared_result_allocation_one_confirmed_per_rule",
     )
     columns = [
         row[1] for row in connection.execute("PRAGMA table_info(shared_result_allocations)")
@@ -97,6 +97,14 @@ def _rebuild_shared_result_allocations(connection: sqlite3.Connection, schema: s
             continue
         connection.execute(statement)
     connection.execute(new_index)
+    # Recreate every trigger defined by the canonical schema for this table.
+    # Some legacy databases may have had triggers added after their table was
+    # created; rebuilding the table drops those triggers automatically.
+    for match in re.finditer(
+        r"CREATE\\s+TRIGGER\\s+IF\\s+NOT\\s+EXISTS\\s+\\w+\\b.*?\\bON\\s+shared_result_allocations\\b.*?^\\s*END\\s*;",
+        schema, re.IGNORECASE | re.DOTALL | re.MULTILINE,
+    ):
+        connection.execute(match.group(0))
 
 
 def migrate(database: Path) -> Path | None:
