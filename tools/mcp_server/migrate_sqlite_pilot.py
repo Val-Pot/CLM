@@ -20,15 +20,16 @@ TRIGGERS = (
 
 
 def _schema_triggers(schema: str) -> list[str]:
-    """Extract trigger definitions through their standalone outer END; line."""
-    return [
-        match.group(0).strip()
-        for match in re.finditer(
-            r"^\s*CREATE\s+TRIGGER\b.*?^\s*END\s*;",
-            schema,
-            re.IGNORECASE | re.DOTALL | re.MULTILINE,
-        )
-    ]
+    """Extract complete trigger definitions without swallowing adjacent SQL."""
+    # Trigger bodies may contain CASE ... END; so the first END; is not
+    # necessarily the trigger terminator. In this schema the outer terminator
+    # is the END; line immediately followed by a new statement or EOF.
+    pattern = re.compile(
+        r"^[ \t]*CREATE[ \t]+TRIGGER\b.*?"
+        r"^[ \t]*END[ \t]*;(?=[ \t]*(?:\r?\n|$))",
+        re.IGNORECASE | re.DOTALL | re.MULTILINE,
+    )
+    return [match.group(0).strip() for match in pattern.finditer(schema)]
 
 
 def migration_statements(schema: str) -> dict[str, str]:
