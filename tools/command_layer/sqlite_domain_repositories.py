@@ -2244,7 +2244,8 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
         rows = self._all(
             """SELECT l.shared_result_allocation_line_id,l.allocated_value,
                       l.contribution_input_id,l.project_participant_id,
-                      cs.allocated_value,c.status,o.obligation_id,o.executor_participant_id
+                      cs.allocated_value,c.status,o.obligation_id,o.executor_participant_id,
+                      o.principal,o.currency
                  FROM shared_result_allocations a
                  JOIN agreement_versions v ON v.agreement_version_id=a.agreement_version_id
                  JOIN shared_result_allocation_lines l
@@ -2272,18 +2273,47 @@ class SQLiteWorkRepository(_WriteBase, WorkRepository):
                 "allocated": Decimal(row[1]), "recognized": Decimal("0"),
                 "input_id": row[2], "participant_id": row[3],
                 "obligation_id": row[6], "obligation_executor_id": row[7],
+                "obligation_principal": Decimal(row[8]) if row[8] is not None else None,
+                "obligation_currency": row[9],
             })
             if row[5] == "ACTIVE" and row[4] is not None:
                 state["recognized"] += Decimal(row[4])
             if row[6] is not None:
                 state["obligation_id"] = row[6]
                 state["obligation_executor_id"] = row[7]
-        return sum(
+                state["obligation_principal"] = Decimal(row[8])
+                state["obligation_currency"] = row[9]
+
+        # Reconcile each obligation against unique allocation lines, not a
+        # join-expanded row count. This catches legacy underfunded obligations
+        # even when every individual line was fully recognized.
+        obligation_lines = {}
+        for state in by_line.values():
+            obligation_id = state["obligation_id"]
+            if obligation_id is None:
+                continue
+            aggregate = obligation_lines.setdefault(obligation_id, {
+                "line_total": Decimal("0.00"),
+                "principal": state["obligation_principal"],
+                "currency": state["obligation_currency"],
+            })
+            aggregate["line_total"] += state["allocated"]
+            if aggregate["principal"] != state["obligation_principal"]:
+                raise CommandError(
+                    "DOMAIN_INVARIANT",
+                    "shared-result obligation principal is inconsistent across its allocation sources",
+                )
+        obligation_mismatches = sum(
+            1 for aggregate in obligation_lines.values()
+            if aggregate["line_total"] != aggregate["principal"]
+        )
+        line_mismatches = sum(
             1 for state in by_line.values()
             if state["recognized"] != state["allocated"]
             or state["obligation_id"] is None
             or state["obligation_executor_id"] != state["participant_id"]
         )
+        return line_mismatches + obligation_mismatches
 
 
     def get_work_item_for_agreement(self, project_id: bytes, work_item_id: bytes, agreement_id: bytes) -> Any:
