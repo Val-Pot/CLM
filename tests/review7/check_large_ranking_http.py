@@ -9,6 +9,7 @@ import subprocess as sp
 import sys
 import tempfile
 import httpx
+import json
 import time
 import socket
 from contextlib import contextmanager
@@ -42,7 +43,7 @@ def payload(ids, props, name):
     ))
 
 
-async def probes(config, database):
+async def probes(config, database, ids):
     records = []
 
     async def record(response):
@@ -63,12 +64,6 @@ async def probes(config, database):
             assert len(records) == before + 1 and records[-1][0] == 200
             return result
 
-        batch = await send("matching/batch", dict(
-            roleAssignmentIds=[f"role-{i}" for i in range(100)],
-            requirementProfileId="profile", requirementProfileVersion=1,
-            evaluationInstant="2025-01-01T00:00:00Z",
-        ), "batch")
-        ids = [item["runId"] for item in batch["matchingRuns"]]
         assert len(ids) == 100
 
         for count in (30, 100):
@@ -139,7 +134,15 @@ def serve_with_diagnostics(command, cwd, environment, bind_port, log_path):
 def main():
     with tempfile.TemporaryDirectory(prefix="clm-ppam-large-ranking-") as directory:
         database = str(Path(directory) / "temporary.sqlite")
-        sp.run([php, str(here / "batch.php"), "--seed", database], cwd=ppam, check=True)
+        fixture = sp.run(
+            [php, str(here / "batch.php"), "--seed", database],
+            cwd=ppam, check=True, capture_output=True, text=True,
+        )
+        seeded = json.loads(fixture.stdout)
+        ids = seeded["matchingRunIds"]
+        if len(ids) != 100:
+            raise RuntimeError("Expected 100 persisted MatchingRuns from the isolated fixture.")
+        print("Prepared persisted 100-candidate MatchingBatch:", seeded["batchId"])
         token, secret = secrets.token_hex(32), secrets.token_hex(32)
         port_number = port()
         config = PPAMClientConfig(f"http://127.0.0.1:{port_number}", token, secret.encode())
@@ -154,7 +157,7 @@ def main():
              "-S", f"127.0.0.1:{port_number}", "-t", "public", "public/index.php"],
             ppam, environment, port_number, log_path,
         ):
-            asyncio.run(probes(config, database))
+            asyncio.run(probes(config, database, ids))
     return int(failed > 0)
 
 
