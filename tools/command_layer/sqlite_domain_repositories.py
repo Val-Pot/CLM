@@ -1559,8 +1559,11 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
         )
         if agreement is None or agreement[0] not in {"DRAFT", "ACTIVE"}:
             raise CommandError("DOMAIN_INVARIANT", "only a draft or active Agreement can publish a version")
-        required_version_status = "PROPOSED" if agreement[0] == "ACTIVE" else "DRAFT"
-        # Active Agreement amendments must pass the explicit proposal boundary.
+        # Initial onboarding agreements are still DRAFT at activation time,
+        # but their submitted version has already crossed the immutable PROPOSED
+        # boundary. Legacy/direct initial publication may still publish a DRAFT.
+        # Amendments on an ACTIVE agreement must always be PROPOSED.
+        allowed_version_statuses = ("PROPOSED",) if agreement[0] == "ACTIVE" else ("DRAFT", "PROPOSED")
         # The previous publication remains authoritative until this transaction
         # atomically supersedes it and publishes the fully confirmed proposal.
         if agreement[0] == "ACTIVE":
@@ -1569,10 +1572,12 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
                    WHERE agreement_id=? AND status='PUBLISHED'""",
                 (agreement_id,),
             )
+        placeholders = ",".join("?" for _ in allowed_version_statuses)
         cursor = self._write(
-            """UPDATE agreement_versions SET status='PUBLISHED'
-               WHERE agreement_version_id=? AND agreement_id=? AND status=?""",
-            (version_id, agreement_id, required_version_status),
+            f"""UPDATE agreement_versions SET status='PUBLISHED'
+               WHERE agreement_version_id=? AND agreement_id=?
+                 AND status IN ({placeholders})""",
+            (version_id, agreement_id, *allowed_version_statuses),
         )
         if cursor.rowcount != 1:
             raise CommandError("STATE_CONFLICT", "AgreementVersion changed before publication")
