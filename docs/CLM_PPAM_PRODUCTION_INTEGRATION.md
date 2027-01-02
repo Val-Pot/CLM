@@ -64,10 +64,14 @@ project access.
    properties/session with expected revisions and idempotency keys.
 6. Read negotiation state.
 7. Compose and read the non-binding Agreement Draft.
-8. Read and change the draft inclusion snapshot through the PPAM-owned project-side decision boundary.
 
 The gateway enforces exact command-field sets. Actor/principal identity fields
-cannot be added to command payloads.
+cannot be added to command payloads. The private gateway also reads the immutable
+draft-inclusion snapshot and submits project-side INCLUDE/EXCLUDE decisions with
+expected snapshot revision and idempotency key. The CI-only MCP integration
+harness exercises inclusion read, candidate denial, project-principal decision,
+exact replay, stale-revision rejection and draft composition from the pinned
+snapshot. This remains test-registry coverage, not public MCP exposure.
 
 ## Failure and retry semantics
 
@@ -108,6 +112,3 @@ smoke test remains a release gate.
 - No MySQL work or migration.
 - No automatic retries of commands.
 - No merge into \`main\`.
-
-
-Draft inclusion is wired through the CLM private application gateway, not the public MCP tool catalogue. The gateway exposes snapshot read and idempotent INCLUDE/EXCLUDE commands using the PPAM fixed routes. PPAM remains authoritative for project-principal authorization, policy restrictions, expected-revision concurrency, append-only snapshot persistence, and receipt replay. These operations change draft scope only; they do not alter contractual agreement or write to CLM Agreement records.
