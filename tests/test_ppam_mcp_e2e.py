@@ -12,8 +12,9 @@ from mcp.client.streamable_http import streamable_http_client
 
 
 MCP_URL = os.environ.get("PPAM_MCP_URL", "http://127.0.0.1:8765/mcp")
-MATCHING_RUN_ID = os.environ.get("PPAM_CI_MATCHING_RUN_ID", "")
-RANKING_RUN_ID = os.environ.get("PPAM_CI_RANKING_RUN_ID", "")
+ROLE_ASSIGNMENT_ID = os.environ.get("PPAM_CI_ROLE_ASSIGNMENT_ID", "")
+REQUIREMENT_PROFILE_ID = os.environ.get("PPAM_CI_REQUIREMENT_PROFILE_ID", "")
+EVALUATION_INSTANT = os.environ.get("PPAM_CI_EVALUATION_INSTANT", "")
 
 
 def unpack(result):
@@ -60,17 +61,60 @@ async def run(*, include_counterproposal: bool = True):
         project = await connect(stack, "project-token")
         candidate = await connect(stack, "candidate-token")
         unknown = await connect(stack, "unmapped-ppam-token")
-        assert MATCHING_RUN_ID and RANKING_RUN_ID, "Durable PPAM fixture IDs must be provided by the workflow."
-        ranked = await call(project, "ppam.ranking.get", {"run_id": RANKING_RUN_ID})
-        assert ranked["runId"] == RANKING_RUN_ID, ranked
-        assert any(candidate["matchingRunId"] == MATCHING_RUN_ID for candidate in ranked["candidates"]), ranked
+        assert ROLE_ASSIGNMENT_ID and REQUIREMENT_PROFILE_ID and EVALUATION_INSTANT, (
+            "Durable PPAM source fixture identifiers must be provided by the workflow."
+        )
+        matching = await call(
+            project,
+            "ppam.matching.run",
+            {
+                "role_assignment_id": ROLE_ASSIGNMENT_ID,
+                "requirement_profile_id": REQUIREMENT_PROFILE_ID,
+                "requirement_profile_version": 1,
+                "evaluation_instant": EVALUATION_INSTANT,
+                "idempotency_key": "e2e-matching-001",
+            },
+        )
+        assert matching.get("_error") is not True, matching
+        assert matching["eligibility"] == "ELIGIBLE", matching
+        matching_run_id = matching["runId"]
+
+        ranking = await call(
+            project,
+            "ppam.ranking.run",
+            {
+                "matching_run_ids": [matching_run_id],
+                "ranking_profile": {
+                    "profileId": "ci-ranking-profile-v1",
+                    "version": 1,
+                    "requirementProfileId": REQUIREMENT_PROFILE_ID,
+                    "requirementProfileVersion": 1,
+                    "minimumCoverageBasisPoints": 10000,
+                    "rules": [{
+                        "propertyId": "p-language",
+                        "weight": 100,
+                        "matchScoreBasisPoints": 10000,
+                        "mismatchScoreBasisPoints": 0,
+                        "missingTreatment": "SCORE",
+                        "missingScoreBasisPoints": 0,
+                    }],
+                },
+                "idempotency_key": "e2e-ranking-001",
+            },
+        )
+        assert ranking.get("_error") is not True, ranking
+        ranking_run_id = ranking["runId"]
+
+        ranked = await call(project, "ppam.ranking.get", {"run_id": ranking_run_id})
+        assert ranked["runId"] == ranking_run_id, ranked
+        assert any(candidate["matchingRunId"] == matching_run_id for candidate in ranked["candidates"]), ranked
 
         started = await call(
             project,
             "ppam.negotiation.start",
             {
-                "ranking_run_id": RANKING_RUN_ID,
-                "matching_run_id": MATCHING_RUN_ID,
+                "ranking_run_id": ranking_run_id,
+                "matching_run_id": matching_run_id,
                 "idempotency_key": "e2e-start-001",
             },
         )
@@ -230,6 +274,7 @@ async def run(*, include_counterproposal: bool = True):
         assert read_back["projectPrincipalId"] != read_back["candidatePrincipalId"], read_back
 
         print("PASS: real MCP client/server -> CLM auth/runtime -> signed PPAM client -> public/index.php -> durable SQLite")
+        print("PASS: MatchingRun creation and RankingRun orchestration through MCP from persisted source snapshots")
         if include_counterproposal:
             print("PASS: bilateral participation negotiation: project counterproposal, superseded-offer rejection, exact revision acceptance")
         print("PASS: compensation and weekly-hours terms agreed independently; stale revision, idempotency, ACL and non-binding draft")
