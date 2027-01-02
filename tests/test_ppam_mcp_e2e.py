@@ -257,6 +257,46 @@ async def run(*, include_counterproposal: bool = True):
         if include_counterproposal:
             assert completed["properties"]["p-rate"]["agreedProposalRevision"] == 2, completed
 
+        inclusion = await call(
+            project,
+            "ppam.draft.inclusion.get",
+            {"session_id": started["sessionId"], "draft_version": 1},
+        )
+        candidate_inclusion = await call(
+            candidate,
+            "ppam.draft.inclusion.get",
+            {"session_id": started["sessionId"], "draft_version": 1},
+        )
+        assert inclusion["revision"] == 1 and candidate_inclusion["hash"] == inclusion["hash"], (
+            inclusion, candidate_inclusion
+        )
+
+        inclusion_command = {
+            "session_id": started["sessionId"],
+            "draft_version": 1,
+            "property_id": "p-language",
+            "decision": "INCLUDE",
+            "expected_revision": 1,
+            "reason": None,
+            "idempotency_key": "e2e-draft-inclusion-001",
+        }
+        denied_inclusion = await call(candidate, "ppam.draft.inclusion.decide", inclusion_command)
+        assert denied_inclusion.get("_error") is True, denied_inclusion
+        assert "FORBIDDEN" in denied_inclusion.get("message", ""), denied_inclusion
+
+        included = await call(project, "ppam.draft.inclusion.decide", inclusion_command)
+        replayed_inclusion = await call(project, "ppam.draft.inclusion.decide", inclusion_command)
+        stale_inclusion = await call(
+            project,
+            "ppam.draft.inclusion.decide",
+            {**inclusion_command, "expected_revision": 1, "idempotency_key": "e2e-draft-inclusion-stale-001"},
+        )
+        assert included["revision"] == 2 and replayed_inclusion == included, (
+            included, replayed_inclusion
+        )
+        assert stale_inclusion.get("_error") is True, stale_inclusion
+        assert "STATE_CONFLICT" in stale_inclusion.get("message", ""), stale_inclusion
+
         draft = await call(
             project,
             "ppam.draft.compose",
@@ -269,6 +309,8 @@ async def run(*, include_counterproposal: bool = True):
         )
         assert draft["status"] == "COMPLETE", draft
         assert len(draft["terms"]) == 2, draft
+        assert len(draft["supplemental"]) == 1 and draft["supplemental"][0]["propertyId"] == "p-language", draft
+        assert draft["draftInclusionSnapshot"]["revision"] == 2, draft
         assert len(draft["qualifications"]) == 1, draft
         assert "Non-binding PPAM draft" in draft["bindingNotice"], draft
 
@@ -280,6 +322,7 @@ async def run(*, include_counterproposal: bool = True):
         print("PASS: MatchingRun creation and RankingRun orchestration through MCP from persisted source snapshots")
         if include_counterproposal:
             print("PASS: bilateral participation negotiation: project counterproposal, superseded-offer rejection, exact revision acceptance")
+        print("PASS: durable project-side draft inclusion, candidate read-only access, idempotent replay and stale-revision rejection")
         print("PASS: compensation and weekly-hours terms agreed independently; stale revision, idempotency, ACL and non-binding draft")
 
 

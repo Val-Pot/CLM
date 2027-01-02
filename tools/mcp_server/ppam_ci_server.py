@@ -82,6 +82,7 @@ def _strict_tool_schemas(server: MCPServer) -> None:
         "ppam.negotiation.start", "ppam.negotiation.propose",
         "ppam.negotiation.counterpropose", "ppam.negotiation.accept", "ppam.negotiation.complete",
         "ppam.negotiation.get", "ppam.draft.compose", "ppam.draft.get",
+        "ppam.draft.inclusion.get", "ppam.draft.inclusion.decide",
     )
     for name in names:
         tool = server._tool_manager.get_tool(name)
@@ -304,6 +305,41 @@ def create_ppam_ci_mcp_server(client: PPAMInternalClient | None = None) -> MCPSe
     async def draft_get(draft_id: str, draft_version: int, ctx: Context) -> dict[str, Any]:
         _reject_unknown_arguments(ctx, {"draft_id", "draft_version"})
         return await internal.call("drafts/get", {"draftId": draft_id, "draftVersion": draft_version}, ctx)
+
+    @server.tool(name="ppam.draft.inclusion.get", description="CI-only durable PPAM draft inclusion snapshot query")
+    async def draft_inclusion_get(
+        session_id: str, draft_version: int, ctx: Context,
+    ) -> dict[str, Any]:
+        _reject_unknown_arguments(ctx, {"session_id", "draft_version"})
+        return await internal.call(
+            "drafts/inclusion/get",
+            {"sessionId": session_id, "draftVersion": draft_version},
+            ctx,
+        )
+
+    @server.tool(name="ppam.draft.inclusion.decide", description="CI-only project-side PPAM draft inclusion decision")
+    async def draft_inclusion_decide(
+        session_id: str, draft_version: int, property_id: str,
+        decision: str, expected_revision: int, reason: str | None,
+        idempotency_key: str, ctx: Context,
+    ) -> dict[str, Any]:
+        _reject_unknown_arguments(ctx, {
+            "session_id", "draft_version", "property_id", "decision",
+            "expected_revision", "reason", "idempotency_key",
+        })
+        return await internal.call(
+            "drafts/inclusion/decide",
+            {
+                "sessionId": session_id,
+                "draftVersion": draft_version,
+                "propertyId": property_id,
+                "decision": decision,
+                "expectedRevision": expected_revision,
+                "reason": reason,
+            },
+            ctx,
+            idempotency_key=idempotency_key,
+        )
 
     _strict_tool_schemas(server)
     return server

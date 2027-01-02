@@ -66,7 +66,12 @@ project access.
 7. Compose and read the non-binding Agreement Draft.
 
 The gateway enforces exact command-field sets. Actor/principal identity fields
-cannot be added to command payloads.
+cannot be added to command payloads. The private gateway also reads the immutable
+draft-inclusion snapshot and submits project-side INCLUDE/EXCLUDE decisions with
+expected snapshot revision and idempotency key. The CI-only MCP integration
+harness exercises inclusion read, candidate denial, project-principal decision,
+exact replay, stale-revision rejection and draft composition from the pinned
+snapshot. This remains test-registry coverage, not public MCP exposure.
 
 ## Failure and retry semantics
 

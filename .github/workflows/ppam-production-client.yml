@@ -3,10 +3,12 @@ name: PPAM production client contract
 on:
   pull_request:
     branches:
-      - implementation/participant-matching-session
+      - main
     paths:
       - "tools/mcp_server/ppam_internal_client.py"
+      - "tools/mcp_server/ppam_gateway.py"
       - "tests/mcp/test_ppam_internal_client.py"
+      - "tests/mcp/test_ppam_gateway.py"
       - ".github/workflows/ppam-production-client.yml"
   push:
     branches:
@@ -27,8 +29,8 @@ jobs:
       - name: Install CLM MCP dependencies
         run: python -m pip install -r requirements-server-pilot.txt
       - name: Compile PPAM client and tests
-        run: python -m py_compile tools/mcp_server/ppam_internal_client.py tests/mcp/test_ppam_internal_client.py
+        run: python -m py_compile tools/mcp_server/ppam_internal_client.py tools/mcp_server/ppam_gateway.py tests/mcp/test_ppam_internal_client.py tests/mcp/test_ppam_gateway.py
       - name: Run signed transport, identity, error and timeout contracts
         env:
           PYTHONPATH: .
-        run: python -m unittest tests.mcp.test_ppam_internal_client -v
+        run: python -m unittest tests.mcp.test_ppam_internal_client tests.mcp.test_ppam_gateway -v
