@@ -25,7 +25,7 @@ def port():
 @contextlib.contextmanager
 def serve(cmd, cwd, env, bind_port):
     proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL if cmd[0] != sys.executable else None)
+                            stderr=None)
     try:
         for _ in range(120):
             if proc.poll() is not None:

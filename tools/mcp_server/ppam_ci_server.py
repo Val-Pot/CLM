@@ -5,6 +5,7 @@ an extension of the CLM production tool catalogue.
 """
 from __future__ import annotations
 
+import logging
 import os
 import uuid
 from typing import Any
@@ -118,6 +119,7 @@ class PPAMInternalClient:
                 path, payload, identity, idempotency_key=idempotency_key,
             )
         except PPAMClientError as error:
+            logging.getLogger(__name__).warning("PPAM private transport diagnostic: %s", error)
             messages = {
                 "FORBIDDEN": "Request is not authorized",
                 "PPAM_IDENTITY_NOT_MAPPED": "Request is not authorized",
