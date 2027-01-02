@@ -3,7 +3,9 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import os
 import unittest
+from unittest.mock import patch
 
 import httpx
 
@@ -37,6 +39,30 @@ class PPAMApplicationClientTests(unittest.IsolatedAsyncioTestCase):
             ),
             http_client=http,
         )
+
+    def test_environment_timeouts_are_configurable_but_bounded(self):
+        env = {
+            "PPAM_INTERNAL_URL": "http://127.0.0.1:8081",
+            "PPAM_SERVICE_TOKEN": TOKEN,
+            "PPAM_IDENTITY_HMAC_SECRET": SECRET.decode("utf-8"),
+            "PPAM_TIMEOUT_SECONDS": "20",
+            "PPAM_CONNECT_TIMEOUT_SECONDS": "3",
+        }
+        with patch.dict(os.environ, env, clear=False):
+            client = PPAMApplicationClient.from_environment()
+        try:
+            self.assertEqual(client.config.timeout_seconds, 20.0)
+            self.assertEqual(client.config.connect_timeout_seconds, 3.0)
+        finally:
+            import asyncio
+            asyncio.run(client.aclose())
+
+        for timeout, connect in (("61", "1"), ("10", "11"), ("2", "3"), ("bad", "1")):
+            with self.subTest(timeout=timeout, connect=connect):
+                bad_env = {**env, "PPAM_TIMEOUT_SECONDS": timeout, "PPAM_CONNECT_TIMEOUT_SECONDS": connect}
+                with patch.dict(os.environ, bad_env, clear=False):
+                    with self.assertRaises(RuntimeError):
+                        PPAMApplicationClient.from_environment()
 
     def test_allows_fixed_private_compose_endpoint(self):
         config = PPAMClientConfig("http://ppam:8080", TOKEN, SECRET)

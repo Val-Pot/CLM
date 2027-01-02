@@ -63,8 +63,12 @@ class PPAMClientConfig:
             raise ValueError("PPAM service token must contain at least 32 characters")
         if len(self.identity_hmac_secret) < 32:
             raise ValueError("PPAM identity HMAC secret must contain at least 32 bytes")
-        if self.timeout_seconds <= 0 or self.connect_timeout_seconds <= 0:
-            raise ValueError("PPAM client timeouts must be positive")
+        if (
+            not 0.1 <= self.timeout_seconds <= 60
+            or not 0.1 <= self.connect_timeout_seconds <= 10
+            or self.connect_timeout_seconds > self.timeout_seconds
+        ):
+            raise ValueError("PPAM client timeouts are outside the supported bounds")
         if not 1024 <= self.max_response_bytes <= 4_194_304:
             raise ValueError("PPAM response limit is outside the supported range")
 
@@ -111,8 +115,23 @@ class PPAMApplicationClient:
         secret = os.environ.get("PPAM_IDENTITY_HMAC_SECRET", "")
         if not base_url or not token or not secret:
             raise RuntimeError("PPAM_INTERNAL_URL, PPAM_SERVICE_TOKEN and PPAM_IDENTITY_HMAC_SECRET are required")
+        try:
+            timeout_seconds = float(os.environ.get("PPAM_TIMEOUT_SECONDS", "3"))
+            connect_timeout_seconds = float(os.environ.get("PPAM_CONNECT_TIMEOUT_SECONDS", "1"))
+        except ValueError:
+            raise RuntimeError("PPAM timeout configuration must be numeric") from None
+        if (
+            not 0.1 <= timeout_seconds <= 60
+            or not 0.1 <= connect_timeout_seconds <= 10
+            or connect_timeout_seconds > timeout_seconds
+        ):
+            raise RuntimeError("PPAM timeout configuration is outside the supported bounds")
         return cls(
-            PPAMClientConfig(base_url, token, secret.encode("utf-8")),
+            PPAMClientConfig(
+                base_url, token, secret.encode("utf-8"),
+                timeout_seconds=timeout_seconds,
+                connect_timeout_seconds=connect_timeout_seconds,
+            ),
             http_client=http_client,
         )
 
