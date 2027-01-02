@@ -124,6 +124,21 @@ Command tools perform one application command under its transaction and audit po
 
 ### 6.1 Private PPAM application adapter (not an MCP tool surface)
 
+The production PPAM application gateway and its signed HTTP client are internal
+application adapters, not production MCP tool registrations. The CI-only
+integration harness is a separate test composition on the shared CLM MCP SDK
+runtime. It registers only the fixed test tools `ppam.matching.run` and
+`ppam.ranking.run` in addition to the existing negotiation/draft test tools.
+Those two operations call the fixed PPAM `matching/run` and `ranking/run`
+private HTTP routes; their MCP arguments contain source identifiers and a
+versioned ranking policy, never a caller-supplied MatchingResult, score or
+actor assertion. The workflow seeds only persisted source snapshots and
+disclosure consent, then creates MatchingRun and RankingRun through the actual
+MCP client/server path. This CI registration is not imported by the production
+server, does not modify the production catalogue/allow-list, and grants no
+production exposure approval.
+
+
 The CLM PPAM application gateway and its signed HTTP client are internal
 application adapters, not MCP protocol endpoints or tool registrations. They
 consume only the verified identity stored in request-local authentication

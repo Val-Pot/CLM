@@ -5,6 +5,7 @@ an extension of the CLM production tool catalogue.
 """
 from __future__ import annotations
 
+import logging
 import os
 import uuid
 from typing import Any
@@ -77,7 +78,8 @@ def _reject_unknown_arguments(ctx: Context, allowed: set[str]) -> None:
 def _strict_tool_schemas(server: MCPServer) -> None:
     """Publish and validate closed input objects for every CI-only PPAM tool."""
     names = (
-        "ppam.ranking.get", "ppam.negotiation.start", "ppam.negotiation.propose",
+        "ppam.matching.run", "ppam.ranking.run", "ppam.ranking.get",
+        "ppam.negotiation.start", "ppam.negotiation.propose",
         "ppam.negotiation.counterpropose", "ppam.negotiation.accept", "ppam.negotiation.complete",
         "ppam.negotiation.get", "ppam.draft.compose", "ppam.draft.get",
     )
@@ -117,6 +119,7 @@ class PPAMInternalClient:
                 path, payload, identity, idempotency_key=idempotency_key,
             )
         except PPAMClientError as error:
+            logging.getLogger(__name__).warning("PPAM private transport diagnostic: %s", error)
             messages = {
                 "FORBIDDEN": "Request is not authorized",
                 "PPAM_IDENTITY_NOT_MAPPED": "Request is not authorized",
@@ -135,6 +138,48 @@ def create_ppam_ci_mcp_server(client: PPAMInternalClient | None = None) -> MCPSe
     """Register only the fixed CI PPAM tools on the shared CLM MCP SDK server."""
     internal = client or PPAMInternalClient()
     server = MCPServer("CLM MCP — PPAM CI Integration")
+
+    @server.tool(name="ppam.matching.run", description="CI-only PPAM matching from persisted source snapshots")
+    async def matching_run(
+        role_assignment_id: str,
+        requirement_profile_id: str,
+        requirement_profile_version: int,
+        evaluation_instant: str,
+        idempotency_key: str,
+        ctx: Context,
+    ) -> dict[str, Any]:
+        _reject_unknown_arguments(ctx, {
+            "role_assignment_id", "requirement_profile_id",
+            "requirement_profile_version", "evaluation_instant", "idempotency_key",
+        })
+        return await internal.call(
+            "matching/run",
+            {
+                "roleAssignmentId": role_assignment_id,
+                "requirementProfileId": requirement_profile_id,
+                "requirementProfileVersion": requirement_profile_version,
+                "evaluationInstant": evaluation_instant,
+            },
+            ctx,
+            idempotency_key=idempotency_key,
+        )
+
+    @server.tool(name="ppam.ranking.run", description="CI-only PPAM ranking from persisted MatchingRuns")
+    async def ranking_run(
+        matching_run_ids: list[str],
+        ranking_profile: dict[str, Any],
+        idempotency_key: str,
+        ctx: Context,
+    ) -> dict[str, Any]:
+        _reject_unknown_arguments(ctx, {
+            "matching_run_ids", "ranking_profile", "idempotency_key",
+        })
+        return await internal.call(
+            "ranking/run",
+            {"matchingRunIds": matching_run_ids, "rankingProfile": ranking_profile},
+            ctx,
+            idempotency_key=idempotency_key,
+        )
 
     @server.tool(name="ppam.ranking.get", description="CI-only persisted PPAM ranking read")
     async def ranking_get(run_id: str, ctx: Context) -> dict[str, Any]:

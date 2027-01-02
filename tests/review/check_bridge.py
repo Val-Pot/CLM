@@ -25,7 +25,7 @@ def port():
 @contextlib.contextmanager
 def serve(cmd, cwd, env, bind_port):
     proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL if cmd[0] != sys.executable else None)
+                            stderr=None)
     try:
         for _ in range(120):
             if proc.poll() is not None:
@@ -134,11 +134,12 @@ def main():
             if '=' in line:
                 name, value = line.split('=', 1)
                 fixture_values[name] = value
-        client.MATCHING_RUN_ID = fixture_values.get('PPAM_CI_MATCHING_RUN_ID', '')
-        client.RANKING_RUN_ID = fixture_values.get('PPAM_CI_RANKING_RUN_ID', '')
-        if not client.MATCHING_RUN_ID or not client.RANKING_RUN_ID:
-            raise RuntimeError('Durable PPAM fixture did not return MatchingRun and RankingRun IDs.')
-        print('Using persisted PPAM MatchingRun and RankingRun fixture:', client.MATCHING_RUN_ID, client.RANKING_RUN_ID)
+        client.ROLE_ASSIGNMENT_ID = fixture_values.get('PPAM_CI_ROLE_ASSIGNMENT_ID', '')
+        client.REQUIREMENT_PROFILE_ID = fixture_values.get('PPAM_CI_REQUIREMENT_PROFILE_ID', '')
+        client.EVALUATION_INSTANT = fixture_values.get('PPAM_CI_EVALUATION_INSTANT', '')
+        if not client.ROLE_ASSIGNMENT_ID or not client.REQUIREMENT_PROFILE_ID or not client.EVALUATION_INSTANT:
+            raise RuntimeError('Durable PPAM source fixture did not return source snapshot identifiers.')
+        print('Using persisted PPAM source fixture:', client.ROLE_ASSIGNMENT_ID, client.REQUIREMENT_PROFILE_ID)
 
         php_port = port()
         service_token = secrets.token_hex(32)
@@ -150,6 +151,7 @@ def main():
             PPAM_DB_PATH=db_path,
             PPAM_SERVICE_TOKEN=service_token,
             PPAM_IDENTITY_HMAC_SECRET=identity_secret,
+            PPAM_DIAGNOSTICS='1',
             PPAM_INTERNAL_URL=f'http://127.0.0.1:{php_port}',
             NO_PROXY='127.0.0.1,localhost',
             no_proxy='127.0.0.1,localhost',
