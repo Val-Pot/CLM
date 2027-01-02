@@ -97,7 +97,7 @@ async def probes(config, database, ids):
 def serve_with_diagnostics(command, cwd, environment, bind_port, log_path):
     with open(log_path, "w+", encoding="utf-8") as log:
         process = sp.Popen(command, cwd=cwd, env=environment,
-                           stdout=sp.DEVNULL, stderr=log, text=True)
+                           stdout=log, stderr=sp.STDOUT, text=True)
         try:
             ready = False
             for _ in range(200):
@@ -118,9 +118,10 @@ def serve_with_diagnostics(command, cwd, environment, bind_port, log_path):
             log.flush()
             log.seek(0)
             diagnostic = log.read()
-            if diagnostic:
-                raise RuntimeError("PPAM PHP server diagnostics: " + diagnostic)
-            raise
+            status = process.poll()
+            raise RuntimeError(
+                f"PPAM PHP server diagnostics (exit={status}): " + diagnostic
+            )
         finally:
             if process.poll() is None:
                 process.terminate()
