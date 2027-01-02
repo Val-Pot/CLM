@@ -145,7 +145,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Val-Pot/CLM-PPAM
-          ref: 02cedf5dcbbf288c569ca726896c83f1756732ee
+          ref: 1394f3df2005bbc4a4668657de1f49be4102b773
           path: CLM-PPAM
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
