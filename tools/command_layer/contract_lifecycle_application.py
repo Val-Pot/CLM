@@ -265,12 +265,15 @@ class ProposeAgreementAmendmentVersion:
         agreement_id = _id(payload, "agreement_id")
         version_id = _id(payload, "agreement_version_id")
         repositories = context.repositories
-        version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
-        if version[0] != "ACTIVE" or version[1] != "DRAFT":
-            raise CommandError("DOMAIN_INVARIANT", "only a current draft amendment on an active Agreement can be proposed")
+        # Resolve party authority before inspecting amendment state. Non-Founder
+        # callers must receive FORBIDDEN even when the referenced version is not
+        # currently eligible for proposal; domain state must not become an ACL oracle.
         party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
         if party[1] != "FOUNDER":
             raise CommandError("FORBIDDEN", "only the Founder AgreementParty may propose an Agreement amendment")
+        version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
+        if version[0] != "ACTIVE" or version[1] != "DRAFT":
+            raise CommandError("DOMAIN_INVARIANT", "only a current draft amendment on an active Agreement can be proposed")
         latest = repositories.agreements.get_latest_version_summary(context.project_id, agreement_id)
         if latest is None or latest[3] != version_id:
             raise CommandError("DOMAIN_INVARIANT", "only the latest AgreementVersion draft can be proposed")
