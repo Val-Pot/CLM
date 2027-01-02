@@ -145,7 +145,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Val-Pot/CLM-PPAM
-          ref: 23f2175dffc0e10a2551ad30ae63a27a6388c4ee
+          ref: 4f7626a426afe127a299ff19b5aeb4a23af227b9
           path: CLM-PPAM
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -164,7 +164,7 @@ jobs:
       - name: Run CLM to PPAM HTTP/MCP bridge regression scenarios
         env:
           CLM_CANDIDATE_SHA: ${{ github.sha }}
-          PPAM_CANDIDATE_SHA: 23f2175dffc0e10a2551ad30ae63a27a6388c4ee
+          PPAM_CANDIDATE_SHA: 4f7626a426afe127a299ff19b5aeb4a23af227b9
         run: |
           echo "CLM candidate SHA: $CLM_CANDIDATE_SHA"
           echo "PPAM candidate SHA: $PPAM_CANDIDATE_SHA"
