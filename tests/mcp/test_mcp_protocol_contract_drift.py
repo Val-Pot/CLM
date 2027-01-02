@@ -31,6 +31,21 @@ class MCPProtocolContractDriftTests(unittest.TestCase):
         self.assertIn("initialize", contract)
         self.assertIn("tools/list", contract)
 
+    def test_ppam_matching_and_ranking_are_exercised_only_by_fixed_ci_tools(self):
+        contract = CONTRACT.read_text(encoding="utf-8")
+        adapter = (ROOT / "tools/mcp_server/ppam_ci_server.py").read_text(encoding="utf-8")
+        catalogue = __import__("json").loads(
+            (ROOT / "docs/mcp_tool_catalog.v1.json").read_text(encoding="utf-8")
+        )
+        self.assertIn("`ppam.matching.run`", contract)
+        self.assertIn("`ppam.ranking.run`", contract)
+        self.assertIn("CI-only", contract)
+        self.assertIn('name="ppam.matching.run"', adapter)
+        self.assertIn('name="ppam.ranking.run"', adapter)
+        self.assertIn('"matching/run"', adapter)
+        self.assertIn('"ranking/run"', adapter)
+        self.assertEqual(catalogue.get("production_mcp_allowlist"), [])
+
     def test_drift_checker_requires_contract_and_tests_for_runtime_changes(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location("check_mcp_contract_drift", DRIFT_CHECKER)
