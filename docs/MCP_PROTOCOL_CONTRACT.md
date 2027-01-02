@@ -167,6 +167,18 @@ are maintained in `docs/CLM_PPAM_PRODUCTION_INTEGRATION.md` and
 `tests/mcp/test_ppam_gateway.py` / `tests/mcp/test_ppam_internal_client.py`.
 No PPAM operation is thereby approved for public MCP exposure.
 
+The private PPAM adapter also supports the durable draft-inclusion lifecycle:
+`drafts/inclusion/get` is a read-only query, while
+`drafts/inclusion/decide` is an idempotent command. The command carries only
+the session and draft version, property ID, INCLUDE/EXCLUDE decision, expected
+snapshot revision, and optional reason. The PPAM service resolves the verified
+identity to its own project membership and remains authoritative for
+project-principal authorization, property-level policy, concurrency, immutable
+snapshot persistence and idempotent replay. The CLM gateway does not accept or
+forward actor, principal, authority or timestamp assertions. These routes do
+not become MCP tools and do not create or amend a CLM Agreement.
+
+
 The signed private PPAM HTTP client applies a bounded response-body budget
 before decoding JSON. Its default maximum is 4 MiB, which accommodates the
 supported 100-candidate by 100-rule ranking envelope; deployments may configure
