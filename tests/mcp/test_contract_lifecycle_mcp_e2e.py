@@ -1,5 +1,6 @@
 """Full Founder/Executor contract scenario through authenticated production MCP gates."""
 from contextlib import AsyncExitStack, asynccontextmanager
+import sqlite3
 import unittest
 import uuid
 
@@ -171,6 +172,10 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
             })
 
             await create_version(v2, "1100.00", rule_no=7707)
+            await call(founder, "clm.agreement.propose_version", {
+                "agreement_id": str(uuid.UUID(bytes=agreement_id)),
+                "agreement_version_id": str(uuid.UUID(bytes=v2)),
+            })
             rejected_policy = await founder.call_tool(
                 "clm.contract.configure_repayment_policy",
                 {"project_id": project, "payload": {
@@ -201,6 +206,10 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(confirmation_count, 2)
 
             await create_version(v3, "1050.00", rule_no=7708)
+            await call(founder, "clm.agreement.propose_version", {
+                "agreement_id": str(uuid.UUID(bytes=agreement_id)),
+                "agreement_version_id": str(uuid.UUID(bytes=v3)),
+            })
             for actor in (founder, executor):
                 await call(actor, "clm.agreement.confirm_version", {
                     "agreement_id": str(uuid.UUID(bytes=agreement_id)),
@@ -319,12 +328,56 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
             await call(founder, "clm.onboarding.case.submit_version", {
                 "onboarding_case_id": onboarding_case, "agreement_version_id": version,
             })
+            proposed = await call(
+                founder, "clm.agreement.get_summary",
+                {"agreement_id": agreement}, query=True,
+            )
+            self.assertEqual(proposed["data"]["version_status"], "PROPOSED")
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.fixture.db.execute(
+                    "UPDATE agreement_versions SET raw_agreed_text=? WHERE agreement_version_id=?",
+                    ("mutated after proposal", uuid.UUID(version).bytes),
+                )
+            blocked_edit = await founder.call_tool(
+                "clm.contract.configure_repayment_policy",
+                {"project_id": project, "payload": {
+                    "agreement_id": agreement, "agreement_version_id": version,
+                    "currency": "TST", "principal": "1200.00",
+                }},
+            )
+            self.assertTrue(blocked_edit.is_error)
             await call(founder, "clm.agreement.confirm_version", {
                 "agreement_id": agreement, "agreement_version_id": version,
             })
             await call(executor, "clm.agreement.confirm_version", {
                 "agreement_id": agreement, "agreement_version_id": version,
             })
+            self.fixture.db.execute(
+                """CREATE TRIGGER fail_formal_handoff
+                   BEFORE INSERT ON execution_handoffs
+                   BEGIN SELECT RAISE(ABORT, 'forced handoff failure'); END"""
+            )
+            self.fixture.db.commit()
+            failed_activation = await founder.call_tool(
+                "clm.onboarding.case.activate",
+                {"project_id": project, "payload": {"onboarding_case_id": onboarding_case}},
+            )
+            self.assertTrue(failed_activation.is_error)
+            self.fixture.db.execute("DROP TRIGGER fail_formal_handoff")
+            self.fixture.db.commit()
+            rolled_back = await call(
+                founder, "clm.agreement.get_summary",
+                {"agreement_id": agreement}, query=True,
+            )
+            self.assertEqual(rolled_back["data"]["status"], "DRAFT")
+            self.assertEqual(rolled_back["data"]["version_status"], "PROPOSED")
+            self.assertEqual(
+                self.fixture.db.execute(
+                    "SELECT COUNT(*) FROM execution_handoffs WHERE agreement_id=?",
+                    (uuid.UUID(agreement).bytes,),
+                ).fetchone()[0],
+                0,
+            )
             handoff = await call(founder, "clm.onboarding.case.activate", {
                 "onboarding_case_id": onboarding_case,
             })
