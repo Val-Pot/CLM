@@ -136,6 +136,16 @@ provided. PPAM independently verifies project membership, candidate
 eligibility and snapshot provenance. A successful CLM authentication does not
 grant PPAM project access.
 
+The private transport origin is constrained independently of MCP exposure:
+HTTPS is required for non-loopback, non-local deployments. For the initial
+same-host Docker Compose deployment, the only permitted plain-HTTP origin is
+the fixed internal service endpoint `http://ppam:8080` on the dedicated
+private Compose network. Loopback HTTP remains available to isolated tests.
+Arbitrary plain-HTTP hosts, URL credentials, non-origin paths, query strings
+and fragments are rejected by the CLM client. This exception is not a public
+HTTP ingress and does not authorize attaching Caddy or another public service
+to the PPAM network.
+
 Changes to this internal adapter do not change the public MCP tool catalogue,
 schemas, or allow-list. The private adapter contract and its transport tests
 are maintained in `docs/CLM_PPAM_PRODUCTION_INTEGRATION.md` and
