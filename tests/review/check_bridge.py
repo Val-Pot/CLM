@@ -151,6 +151,7 @@ def main():
             PPAM_DB_PATH=db_path,
             PPAM_SERVICE_TOKEN=service_token,
             PPAM_IDENTITY_HMAC_SECRET=identity_secret,
+            PPAM_DIAGNOSTICS='1',
             PPAM_INTERNAL_URL=f'http://127.0.0.1:{php_port}',
             NO_PROXY='127.0.0.1,localhost',
             no_proxy='127.0.0.1,localhost',

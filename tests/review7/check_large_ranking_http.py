@@ -150,6 +150,7 @@ def main():
         environment = dict(
             os.environ, PPAM_DB_PATH=database, PPAM_SERVICE_TOKEN=token,
             PPAM_IDENTITY_HMAC_SECRET=secret,
+            PPAM_DIAGNOSTICS='1',
         )
         log_path = str(Path(directory) / "ppam-http.log")
         with serve_with_diagnostics(
