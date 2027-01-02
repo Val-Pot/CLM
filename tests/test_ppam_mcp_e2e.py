@@ -104,6 +104,9 @@ async def run(*, include_counterproposal: bool = True):
         )
         assert ranking.get("_error") is not True, ranking
         ranking_run_id = ranking["runId"]
+        global MATCHING_RUN_ID, RANKING_RUN_ID
+        MATCHING_RUN_ID = matching_run_id
+        RANKING_RUN_ID = ranking_run_id
 
         ranked = await call(project, "ppam.ranking.get", {"run_id": ranking_run_id})
         assert ranked["runId"] == ranking_run_id, ranked

@@ -134,11 +134,12 @@ def main():
             if '=' in line:
                 name, value = line.split('=', 1)
                 fixture_values[name] = value
-        client.MATCHING_RUN_ID = fixture_values.get('PPAM_CI_MATCHING_RUN_ID', '')
-        client.RANKING_RUN_ID = fixture_values.get('PPAM_CI_RANKING_RUN_ID', '')
-        if not client.MATCHING_RUN_ID or not client.RANKING_RUN_ID:
-            raise RuntimeError('Durable PPAM fixture did not return MatchingRun and RankingRun IDs.')
-        print('Using persisted PPAM MatchingRun and RankingRun fixture:', client.MATCHING_RUN_ID, client.RANKING_RUN_ID)
+        client.ROLE_ASSIGNMENT_ID = fixture_values.get('PPAM_CI_ROLE_ASSIGNMENT_ID', '')
+        client.REQUIREMENT_PROFILE_ID = fixture_values.get('PPAM_CI_REQUIREMENT_PROFILE_ID', '')
+        client.EVALUATION_INSTANT = fixture_values.get('PPAM_CI_EVALUATION_INSTANT', '')
+        if not client.ROLE_ASSIGNMENT_ID or not client.REQUIREMENT_PROFILE_ID or not client.EVALUATION_INSTANT:
+            raise RuntimeError('Durable PPAM source fixture did not return source snapshot identifiers.')
+        print('Using persisted PPAM source fixture:', client.ROLE_ASSIGNMENT_ID, client.REQUIREMENT_PROFILE_ID)
 
         php_port = port()
         service_token = secrets.token_hex(32)
