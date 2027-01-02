@@ -44,7 +44,7 @@ class MCPProtocolContractDriftTests(unittest.TestCase):
         self.assertIn('name="ppam.ranking.run"', adapter)
         self.assertIn('"matching/run"', adapter)
         self.assertIn('"ranking/run"', adapter)
-        self.assertEqual(catalogue.get("production_mcp_allowlist"), [])
+        self.assertEqual(catalogue.get("policy", {}).get("production_mcp_allowlist"), [])
 
     def test_drift_checker_requires_contract_and_tests_for_runtime_changes(self):
         import importlib.util
