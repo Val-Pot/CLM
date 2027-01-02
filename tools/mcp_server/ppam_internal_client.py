@@ -10,6 +10,7 @@ import hmac
 import json
 import os
 import uuid
+from urllib.parse import urlsplit
 from dataclasses import dataclass
 from typing import Any, Mapping
 
@@ -37,8 +38,27 @@ class PPAMClientConfig:
     max_response_bytes: int = 4_194_304
 
     def __post_init__(self) -> None:
-        if not self.base_url.startswith("https://") and not self.base_url.startswith("http://127.0.0.1"):
-            raise ValueError("PPAM base URL must use HTTPS outside loopback tests")
+        parsed = urlsplit(self.base_url)
+        loopback_http = parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "::1"}
+        private_compose_http = (
+            parsed.scheme == "http"
+            and parsed.hostname == "ppam"
+            and parsed.port == 8080
+        )
+        if (
+            parsed.scheme not in {"https", "http"}
+            or (parsed.scheme == "http" and not (loopback_http or private_compose_http))
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.path not in {"", "/"}
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError(
+                "PPAM base URL must use HTTPS, loopback HTTP tests, or the fixed "
+                "http://ppam:8080 private Compose endpoint"
+            )
         if len(self.service_token) < 32:
             raise ValueError("PPAM service token must contain at least 32 characters")
         if len(self.identity_hmac_secret) < 32:
