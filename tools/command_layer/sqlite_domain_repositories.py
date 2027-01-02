@@ -1661,9 +1661,11 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
         cursor = self._write(
             """UPDATE agreement_versions SET status='PROPOSED'
                WHERE agreement_version_id=? AND agreement_id=? AND status='DRAFT'
-                 AND version_no=(
-                   SELECT MAX(latest.version_no) FROM agreement_versions latest
-                   WHERE latest.agreement_id=agreement_versions.agreement_id
+                 AND NOT EXISTS (
+                   SELECT 1 FROM agreement_versions newer
+                   WHERE newer.agreement_id=agreement_versions.agreement_id
+                     AND newer.version_no>agreement_versions.version_no
+                     AND newer.status IN ('DRAFT','PROPOSED')
                  )
                  AND EXISTS (
                    SELECT 1 FROM agreements a
