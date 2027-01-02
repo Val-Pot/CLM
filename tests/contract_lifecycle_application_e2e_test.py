@@ -11,7 +11,7 @@ from tools.command_layer.sqlite_adapters import SQLiteReadOnlySessionFactory, SQ
 from tools.command_layer.sqlite_domain_repositories import SQLiteDomainRepositoryBundleFactory
 from tools.command_layer.query import QueryRequest
 from tools.command_layer.contract_lifecycle_application import (
-    AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, AGREEMENT_CLOSE,
+    AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AGREEMENT_CONFIRM, AGREEMENT_PROPOSE, AGREEMENT_PUBLISH, AGREEMENT_CLOSE,
     REPAYMENT_POLICY_CONFIGURE, PROJECT_REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE,
     WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE, OBLIGATION_CREATE,
     INCOME_RECORD, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM, SETTLEMENT_CANCEL, REVIEWER_ASSIGN, REVIEWER_REVOKE, CONSULTANT_ASSIGN, CONSULTANT_REVOKE,
@@ -855,14 +855,18 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         denied_economic_commands = (
             WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
             OBLIGATION_CREATE, REPAYMENT_ALLOCATE, SETTLEMENT_CONFIRM, SETTLEMENT_CANCEL,
-            AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE,
+            AGREEMENT_CONFIRM, AGREEMENT_PROPOSE, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE,
             PROJECT_REPAYMENT_POLICY_CONFIGURE, AGREEMENT_CLOSE, REVIEWER_ASSIGN, REVIEWER_REVOKE,
             CONSULTANT_ASSIGN, CONSULTANT_REVOKE,
         )
         for command_name in denied_economic_commands:
             with self.subTest(project_manager_command=command_name):
+                payload = (
+                    {"agreement_id": self.agreement, "agreement_version_id": self.version}
+                    if command_name == AGREEMENT_PROPOSE else {}
+                )
                 with self.assertRaises(CommandError) as denied:
-                    self.call_as(manager_user, command_name, {})
+                    self.call_as(manager_user, command_name, payload)
                 self.assertEqual(denied.exception.code, "FORBIDDEN")
         with self.assertRaises(CommandError):
             self.app.query_endpoint.handle(finance, observer)
@@ -1374,6 +1378,9 @@ def DecimalExpected(value):
             "allocation_unit_or_currency": None, "allocation_value_role": None,
             "full_allocation_required": False, "rule_parameters": {},
         })
+        self.founder(AGREEMENT_PROPOSE, {
+            "agreement_id": self.agreement, "agreement_version_id": amended,
+        })
         self.founder(AGREEMENT_CONFIRM, {
             "agreement_id": self.agreement, "agreement_version_id": amended,
         })
@@ -1475,6 +1482,9 @@ class OnboardingAgreementLifecycleE2ETests(unittest.TestCase):
                 "currency": "USD", "principal": "1100.00",
             })
         self.assertEqual(invalid_currency.exception.code, "DOMAIN_INVARIANT")
+        self.founder(AGREEMENT_PROPOSE, {
+            "agreement_id": self.agreement, "agreement_version_id": rejected,
+        })
         for actor in (self.founder, self.executor):
             actor(AGREEMENT_CONFIRM, {"agreement_id": self.agreement, "agreement_version_id": rejected})
         confirmations_before = self.db.execute(
@@ -1493,6 +1503,9 @@ class OnboardingAgreementLifecycleE2ETests(unittest.TestCase):
             (rejected,),
         ).fetchone()[0], confirmations_before)
         prepare_version(successor, "1050.00", rule_id=7618)
+        self.founder(AGREEMENT_PROPOSE, {
+            "agreement_id": self.agreement, "agreement_version_id": successor,
+        })
         for actor in (self.founder, self.executor):
             actor(AGREEMENT_CONFIRM, {"agreement_id": self.agreement, "agreement_version_id": successor})
         self.founder(AGREEMENT_PUBLISH, {
@@ -1721,6 +1734,9 @@ class OnboardingAgreementLifecycleE2ETests(unittest.TestCase):
             "shared_result_allocation_required": False,
             "allocation_unit_or_currency": None, "allocation_value_role": None,
             "full_allocation_required": False, "rule_parameters": {},
+        })
+        self.founder(AGREEMENT_PROPOSE, {
+            "agreement_id": self.agreement, "agreement_version_id": amendment,
         })
         self.executor(AGREEMENT_CONFIRM, {
             "agreement_id": self.agreement, "agreement_version_id": amendment,

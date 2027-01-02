@@ -1482,7 +1482,7 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
         # drafts remain immutable audit history and must not block a later version.
         return self._one(
             """SELECT 1 FROM agreement_versions v
-               WHERE v.agreement_id=? AND v.status='DRAFT'
+               WHERE v.agreement_id=? AND v.status IN ('DRAFT','PROPOSED')
                  AND v.version_no=(SELECT MAX(latest.version_no)
                                    FROM agreement_versions latest
                                    WHERE latest.agreement_id=v.agreement_id)
@@ -1538,7 +1538,7 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
         # changing only its lifecycle status releases the single pending slot.
         cursor = self._write(
             """UPDATE agreement_versions SET status='WITHDRAWN'
-               WHERE agreement_version_id=? AND agreement_id=? AND status='DRAFT'
+               WHERE agreement_version_id=? AND agreement_id=? AND status IN ('DRAFT','PROPOSED')
                  AND EXISTS (
                    SELECT 1 FROM agreements a
                    WHERE a.agreement_id=agreement_versions.agreement_id
@@ -1559,18 +1559,25 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
         )
         if agreement is None or agreement[0] not in {"DRAFT", "ACTIVE"}:
             raise CommandError("DOMAIN_INVARIANT", "only a draft or active Agreement can publish a version")
+        # Initial onboarding agreements are still DRAFT at activation time,
+        # but their submitted version has already crossed the immutable PROPOSED
+        # boundary. Legacy/direct initial publication may still publish a DRAFT.
+        # Amendments on an ACTIVE agreement must always be PROPOSED.
+        allowed_version_statuses = ("PROPOSED",) if agreement[0] == "ACTIVE" else ("DRAFT", "PROPOSED")
+        # The previous publication remains authoritative until this transaction
+        # atomically supersedes it and publishes the fully confirmed proposal.
         if agreement[0] == "ACTIVE":
-            # The old accepted version remains authoritative until this transaction
-            # publishes the fully confirmed successor version.
             self._write(
                 """UPDATE agreement_versions SET status='SUPERSEDED'
                    WHERE agreement_id=? AND status='PUBLISHED'""",
                 (agreement_id,),
             )
+        placeholders = ",".join("?" for _ in allowed_version_statuses)
         cursor = self._write(
-            """UPDATE agreement_versions SET status='PUBLISHED'
-               WHERE agreement_version_id=? AND agreement_id=? AND status='DRAFT'""",
-            (version_id, agreement_id),
+            f"""UPDATE agreement_versions SET status='PUBLISHED'
+               WHERE agreement_version_id=? AND agreement_id=?
+                 AND status IN ({placeholders})""",
+            (version_id, agreement_id, *allowed_version_statuses),
         )
         if cursor.rowcount != 1:
             raise CommandError("STATE_CONFLICT", "AgreementVersion changed before publication")
@@ -1653,6 +1660,40 @@ class SQLiteAgreementRepository(_WriteBase, AgreementRepository):
             "DELETE FROM agreement_parties WHERE agreement_party_id=? AND agreement_id=? AND project_id=?",
             (party_id, agreement_id, project_id),
         )
+
+    def propose_version(self, project_id: bytes, agreement_id: bytes, version_id: bytes) -> int:
+        """Freeze one current draft as the immutable version offered for acceptance."""
+        cursor = self._write(
+            """UPDATE agreement_versions SET status='PROPOSED'
+               WHERE agreement_version_id=? AND agreement_id=? AND status='DRAFT'
+                 AND NOT EXISTS (
+                   SELECT 1 FROM agreement_versions newer
+                   WHERE newer.agreement_id=agreement_versions.agreement_id
+                     AND newer.version_no>agreement_versions.version_no
+                     AND newer.status IN ('DRAFT','PROPOSED')
+                 )
+                 AND EXISTS (
+                   SELECT 1 FROM agreements a
+                   WHERE a.agreement_id=agreement_versions.agreement_id
+                     AND a.project_id=? AND a.status IN ('DRAFT','ACTIVE')
+                 )""",
+            (version_id, agreement_id, project_id),
+        )
+        return cursor.rowcount
+
+    def withdraw_proposed_version(self, project_id: bytes, agreement_id: bytes, version_id: bytes) -> int:
+        """Close an immutable proposal without changing its terms or acceptance history."""
+        cursor = self._write(
+            """UPDATE agreement_versions SET status='WITHDRAWN'
+               WHERE agreement_version_id=? AND agreement_id=? AND status='PROPOSED'
+                 AND EXISTS (
+                   SELECT 1 FROM agreements a
+                   WHERE a.agreement_id=agreement_versions.agreement_id
+                     AND a.project_id=?
+                 )""",
+            (version_id, agreement_id, project_id),
+        )
+        return cursor.rowcount
 
     def create_draft_version(self, record: Any) -> None:
         self._write(

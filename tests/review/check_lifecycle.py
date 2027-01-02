@@ -47,6 +47,14 @@ def confirm(c, ref):
         QueryRequest("contract.agreement.summary", c.project, {"agreement_id": c.agreement}),
         ActorContext(c.founder_user),
     )
+    # An amendment on an already active Agreement must be formally proposed
+    # and frozen before either party can accept its exact snapshot.
+    if summary.data["status"] == "ACTIVE":
+        c.founder(api.AGREEMENT_PROPOSE, dict(ref))
+        summary = c.app.query_endpoint.handle(
+            QueryRequest("contract.agreement.summary", c.project, {"agreement_id": c.agreement}),
+            ActorContext(c.founder_user),
+        )
     accepted = dict(ref, snapshot_hash=summary.data["snapshot_hash"])
     c.founder(api.AGREEMENT_CONFIRM, accepted)
     c.executor(api.AGREEMENT_CONFIRM, accepted)
@@ -203,7 +211,7 @@ class LifecycleChecks(unittest.TestCase):
         self.assertEqual(c.db.execute(
             'SELECT status FROM agreement_versions WHERE agreement_version_id=?',
             (v2_id,),
-        ).fetchone()[0], 'DRAFT')
+        ).fetchone()[0], 'PROPOSED')
 
         c.founder('agreement.version.withdraw_draft', {
             'agreement_id': c.agreement, 'agreement_version_id': v2_id,

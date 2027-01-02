@@ -191,6 +191,31 @@ The 100-by-100 response-size and replay/read behavior is covered by
 `tests/mcp/test_ppam_client_response_budget.py` and the paired bridge
 regressions.
 
+### 6.2 Formal Agreement proposal command (CI/pilot business surface)
+
+The fixed CI/pilot business MCP adapter exposes
+`clm.agreement.propose_version`, mapped only to the CommandEndpoint operation
+`agreement.version.propose`. Its payload contains exactly
+`agreement_id` and `agreement_version_id`; Project ID is supplied in the
+outer project-scoped request envelope. The command resolves the authenticated
+actor to the Founder AgreementParty, verifies that the referenced version is
+the latest complete draft amendment on an active Agreement, and freezes it as
+`PROPOSED`. The client cannot supply a party role, confirmation, hash, status,
+or activation assertion.
+
+The proposal command does not itself accept or publish the Agreement. Each
+required AgreementParty must separately confirm the exact proposed snapshot;
+publication and activation remain separate guarded lifecycle transitions.
+Initial onboarding submission performs its proposal transition inside the same
+Command Layer Unit of Work as the OnboardingCase transition to
+`AWAITING_ACCEPTANCE`.
+
+This is a fixed business adapter contract for the SQLite pilot and its CI
+integration tests. It does not change the empty production MCP allow-list and
+does not approve this operation for public production exposure. The exact
+registered tool name, payload shape, and fixed dispatch are covered by
+`tests/mcp/test_contract_business_server.py`.
+
 ## 7. Results and errors
 
 - Successful tools return the operation-specific structured DTO, plus SDK content representation as defined by the server implementation.

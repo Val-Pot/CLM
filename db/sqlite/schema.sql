@@ -2699,8 +2699,9 @@ BEFORE DELETE ON onboarding_case_events BEGIN
 END;
 CREATE TRIGGER IF NOT EXISTS trg_accepted_agreement_version_terms_immutable
 BEFORE UPDATE ON agreement_versions
-WHEN EXISTS (SELECT 1 FROM agreement_version_confirmations c
-             WHERE c.agreement_version_id=OLD.agreement_version_id)
+WHEN (OLD.status<>'DRAFT'
+      OR EXISTS (SELECT 1 FROM agreement_version_confirmations c
+                 WHERE c.agreement_version_id=OLD.agreement_version_id))
  AND (NEW.agreement_id IS NOT OLD.agreement_id
    OR NEW.version_no IS NOT OLD.version_no
    OR NEW.valid_from IS NOT OLD.valid_from
@@ -2717,10 +2718,24 @@ BEGIN
 END;
 CREATE TRIGGER IF NOT EXISTS trg_confirmed_agreement_version_no_delete
 BEFORE DELETE ON agreement_versions
-WHEN EXISTS (SELECT 1 FROM agreement_version_confirmations c
+WHEN OLD.status<>'DRAFT'
+  OR EXISTS (SELECT 1 FROM agreement_version_confirmations c
              WHERE c.agreement_version_id=OLD.agreement_version_id)
 BEGIN
-  SELECT RAISE(ABORT,'confirmed AgreementVersion cannot be deleted');
+  SELECT RAISE(ABORT,'proposed or confirmed AgreementVersion cannot be deleted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_agreement_version_status_transition
+BEFORE UPDATE OF status ON agreement_versions
+WHEN NOT (
+  (OLD.status='DRAFT' AND NEW.status IN ('DRAFT','PROPOSED','PUBLISHED','WITHDRAWN'))
+  OR (OLD.status='PROPOSED' AND NEW.status IN ('PROPOSED','PUBLISHED','WITHDRAWN'))
+  OR (OLD.status='PUBLISHED' AND NEW.status IN ('PUBLISHED','SUPERSEDED'))
+  OR (OLD.status='SUPERSEDED' AND NEW.status='SUPERSEDED')
+  OR (OLD.status='WITHDRAWN' AND NEW.status='WITHDRAWN')
+)
+BEGIN
+  SELECT RAISE(ABORT,'invalid AgreementVersion status transition');
 END;
 
 CREATE TRIGGER IF NOT EXISTS trg_agreement_version_confirmations_no_update

@@ -32,6 +32,7 @@ EXPECTED_TOOLS = {
     "clm.agreement.withdraw_draft_version",
     "clm.agreement.add_contribution_rule",
     "clm.agreement.confirm_version",
+    "clm.agreement.propose_version",
     "clm.agreement.publish_version",
     "clm.agreement.close",
     "clm.contract.configure_repayment_policy",
@@ -160,6 +161,28 @@ class ContractBusinessMCPTests(unittest.IsolatedAsyncioTestCase):
                 "shared_result_allocation.withdraw",
             ],
         )
+
+    async def test_agreement_proposal_maps_to_fixed_founder_command(self):
+        self.fixture.command_endpoint.handle = Mock(return_value=ContractMutation(
+            "agreement.version.propose", "AGREEMENT_VERSION",
+            uuid.UUID("018f0000-0000-7000-8000-000000000101").bytes,
+            uuid.UUID("018f0000-0000-7000-8000-000000000102").bytes,
+        ))
+        project_id = str(uuid.UUID(bytes=self.fixture.project_id))
+        async with self.client() as client:
+            result = await client.call_tool("clm.agreement.propose_version", {
+                "project_id": project_id,
+                "payload": {
+                    "agreement_id": "018f0000-0000-7000-8000-000000000102",
+                    "agreement_version_id": "018f0000-0000-7000-8000-000000000101",
+                },
+            })
+            self.assertFalse(result.is_error)
+        self.assertEqual(
+            self.fixture.command_endpoint.handle.call_args.args[0].command_name,
+            "agreement.version.propose",
+        )
+
 
     async def test_agreement_draft_withdrawal_maps_to_fixed_command(self):
         self.fixture.command_endpoint.handle = Mock(return_value=ContractMutation(

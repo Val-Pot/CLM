@@ -23,7 +23,7 @@ from tools.command_layer.contribution_recognition import ContributionRecognized
 from tools.command_layer.agreement_draft_application import AGREEMENT_CREATE, AGREEMENT_EDIT_DRAFT, AgreementMutation
 from tools.command_layer.contract_lifecycle_application import (
     ContractMutation, ReviewRecordCreated, ContributionRecognized,
-    AGREEMENT_CONFIRM, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE, PROJECT_REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE, AGREEMENT_CLOSE,
+    AGREEMENT_CONFIRM, AGREEMENT_PROPOSE, AGREEMENT_PUBLISH, REPAYMENT_POLICY_CONFIGURE, PROJECT_REPAYMENT_POLICY_CONFIGURE, AGREEMENT_RULE_CREATE, AGREEMENT_CLOSE,
     WORK_ITEM_CREATE, WORK_ITEM_COMPLETE, WORK_LOG_RECORD, WORK_VERIFY, WORK_ACCEPT, WORK_RECOGNIZE,
     ALLOCATION_CREATE, ALLOCATION_LINE_ADD, ALLOCATION_CONFIRM, ALLOCATION_WITHDRAW,
     CONSULTANT_ASSIGN, CONSULTANT_REVOKE, REVIEWER_ASSIGN, REVIEWER_REVOKE,
@@ -66,6 +66,7 @@ CONTRACT_TOOL_OPERATIONS = {
     "clm.agreement.withdraw_draft_version": "agreement.version.withdraw_draft",
     "clm.agreement.close": "agreement.close",
     "clm.agreement.confirm_version": "agreement.version.confirm",
+    "clm.agreement.propose_version": "agreement.version.propose",
     "clm.agreement.publish_version": "agreement.version.publish",
     "clm.contract.configure_repayment_policy": "contract.repayment_policy.configure",
     "clm.project.configure_repayment_policy": "project.repayment_policy.configure",
@@ -842,6 +843,10 @@ def create_ci_contract_business_server(*, command_endpoint: CommandEndpoint, que
     @register_tool(name="clm.agreement.confirm_version", description="Confirm the exact current draft AgreementVersion as the authenticated AgreementParty.")
     def agreement_confirm(project_id: Uuid7, payload: AgreementConfirmInput, ctx: Context) -> MutationResult:
         return invoke(AGREEMENT_CONFIRM, project_id, payload, ctx)
+
+    @register_tool(name="clm.agreement.propose_version", description="Freeze a complete successor version of an active Agreement before bilateral acceptance; Founder party only.")
+    def agreement_propose(project_id: Uuid7, payload: AgreementVersionInput, ctx: Context) -> MutationResult:
+        return invoke(AGREEMENT_PROPOSE, project_id, payload, ctx)
 
     @register_tool(name="clm.agreement.publish_version", description="Publish a fully confirmed AgreementVersion; Founder party only.")
     def agreement_publish(project_id: Uuid7, payload: AgreementVersionInput, ctx: Context) -> MutationResult:

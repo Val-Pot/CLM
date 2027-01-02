@@ -365,6 +365,12 @@
         "FOUNDER": "AUTO",
         "PROJECT_MANAGER": "EXPLICIT"
       }
+    },
+    "agreement.version.propose": {
+      "permission_code": "agreement.edit_draft",
+      "roles": {
+        "FOUNDER": "AUTO"
+      }
     }
   },
   "query_permissions": {

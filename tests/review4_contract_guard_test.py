@@ -82,6 +82,9 @@ class ContractLifecycleReview4Tests(unittest.TestCase):
         self.repositories.agreements.get_version_for_lifecycle.return_value = (
             "DRAFT", "DRAFT", b"r" * 32, b"t" * 32
         )
+        self.repositories.agreements.get_actor_party.return_value = (
+            b"party", "FOUNDER"
+        )
         self.repositories.agreements.get_repayment_policy.return_value = None
         self.repositories.agreements.list_contribution_rules.return_value = []
 

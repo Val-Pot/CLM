@@ -36,6 +36,7 @@ class _ContractLifecycleReadRepositoryBundleFactory:
 
 
 AGREEMENT_CONFIRM = "agreement.version.confirm"
+AGREEMENT_PROPOSE = "agreement.version.propose"
 AGREEMENT_PUBLISH = "agreement.version.publish"
 REPAYMENT_POLICY_CONFIGURE = "contract.repayment_policy.configure"
 PROJECT_REPAYMENT_POLICY_CONFIGURE = "project.repayment_policy.configure"
@@ -190,8 +191,15 @@ class ConfirmAgreementVersion:
         version_id = _id(payload, "agreement_version_id")
         repositories = context.repositories
         version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
-        if version[0] not in {"DRAFT", "ACTIVE"} or version[1] != "DRAFT":
-            raise CommandError("DOMAIN_INVARIANT", "only a current draft AgreementVersion can be confirmed")
+        if version[0] not in {"DRAFT", "ACTIVE"} or version[1] not in {"DRAFT", "PROPOSED"}:
+            raise CommandError("DOMAIN_INVARIANT", "only a current draft or proposed AgreementVersion can be confirmed")
+        if version[0] == "ACTIVE" and version[1] != "PROPOSED":
+            raise CommandError("DOMAIN_INVARIANT", "an active Agreement amendment must be proposed and frozen before party acceptance")
+        pending_case = repositories.onboarding.get_case_for_version(
+            context.project_id, agreement_id, version_id, "AWAITING_ACCEPTANCE",
+        )
+        if pending_case is not None and version[1] != "PROPOSED":
+            raise CommandError("DOMAIN_INVARIANT", "an onboarding AgreementVersion must be formally proposed before party acceptance")
         if repositories.agreements.get_repayment_policy(version_id) is None:
             raise CommandError("DOMAIN_INVARIANT", "AgreementVersion cannot be confirmed before its repayment policy is configured")
         if not repositories.agreements.list_contribution_rules(version_id):
@@ -248,6 +256,39 @@ class ConfirmAgreementVersion:
 
 
 
+class ProposeAgreementAmendmentVersion:
+    """Freeze a complete successor version before either party can accept it."""
+
+    def __call__(self, context, payload):
+        if not isinstance(payload, Mapping) or set(payload) != {"agreement_id", "agreement_version_id"}:
+            raise CommandError("INVALID_REQUEST", "invalid AgreementVersion proposal payload")
+        agreement_id = _id(payload, "agreement_id")
+        version_id = _id(payload, "agreement_version_id")
+        repositories = context.repositories
+        # Resolve party authority before inspecting amendment state. Non-Founder
+        # callers must receive FORBIDDEN even when the referenced version is not
+        # currently eligible for proposal; domain state must not become an ACL oracle.
+        party = _actor_party(repositories, context.actor, context.project_id, agreement_id)
+        if party[1] != "FOUNDER":
+            raise CommandError("FORBIDDEN", "only the Founder AgreementParty may propose an Agreement amendment")
+        version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
+        if version[0] != "ACTIVE" or version[1] != "DRAFT":
+            raise CommandError("DOMAIN_INVARIANT", "only a current draft amendment on an active Agreement can be proposed")
+        latest = repositories.agreements.get_latest_version_summary(context.project_id, agreement_id)
+        if latest is None or latest[3] != version_id:
+            raise CommandError("DOMAIN_INVARIANT", "only the latest AgreementVersion draft can be proposed")
+        if repositories.agreements.get_repayment_policy(version_id) is None:
+            raise CommandError("DOMAIN_INVARIANT", "AgreementVersion cannot be proposed before its repayment policy is configured")
+        if not repositories.agreements.list_contribution_rules(version_id):
+            raise CommandError("DOMAIN_INVARIANT", "AgreementVersion cannot be proposed before its contribution rules are configured")
+        _assert_shared_result_rule_compatibility(repositories, version_id)
+        if repositories.agreements.propose_version(
+            context.project_id, agreement_id, version_id,
+        ) != 1:
+            raise CommandError("STATE_CONFLICT", "AgreementVersion changed before formal proposal")
+        return ContractMutation(AGREEMENT_PROPOSE, "AGREEMENT_VERSION", version_id, agreement_id)
+
+
 class PublishAgreementVersion:
     def __init__(self, *, id_factory=None, clock=None, onboarding_activation=False):
         self.id_factory, self.clock = id_factory, clock
@@ -260,8 +301,12 @@ class PublishAgreementVersion:
         version_id = _id(payload, "agreement_version_id")
         repositories = context.repositories
         version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
-        if version[0] not in {"DRAFT", "ACTIVE"} or version[1] != "DRAFT":
-            raise CommandError("DOMAIN_INVARIANT", "only the current draft AgreementVersion can be published")
+        if version[0] not in {"DRAFT", "ACTIVE"} or version[1] not in {"DRAFT", "PROPOSED"}:
+            raise CommandError("DOMAIN_INVARIANT", "only the current draft or proposed AgreementVersion can be published")
+        if self.onboarding_activation and version[1] != "PROPOSED":
+            raise CommandError("DOMAIN_INVARIANT", "OnboardingCase activation requires an immutable proposed AgreementVersion")
+        if version[0] == "ACTIVE" and version[1] != "PROPOSED":
+            raise CommandError("DOMAIN_INVARIANT", "an active Agreement amendment must be proposed before publication")
         terminal_case = repositories.onboarding.get_case_for_version_in_statuses(
             context.project_id, agreement_id, version_id,
             ("WITHDRAWN", "REJECTED", "CANCELLED", "EXPIRED"),
@@ -370,8 +415,8 @@ class WithdrawAgreementDraftVersion:
         if party[1] != "FOUNDER":
             raise CommandError("FORBIDDEN", "only the Founder party may withdraw an AgreementVersion draft")
         version = _agreement_version(repositories, context.project_id, agreement_id, version_id)
-        if version[1] != "DRAFT":
-            raise CommandError("STATE_CONFLICT", "only an unpublished draft AgreementVersion can be withdrawn")
+        if version[1] not in {"DRAFT", "PROPOSED"}:
+            raise CommandError("STATE_CONFLICT", "only an unpublished draft or proposed AgreementVersion can be withdrawn")
         latest = repositories.agreements.get_latest_version_summary(context.project_id, agreement_id)
         if latest is None or latest[3] != version_id:
             raise CommandError("STATE_CONFLICT", "only the current latest draft can be withdrawn")
@@ -1563,6 +1608,13 @@ def _case_manager_required(context, now):
         raise CommandError("FORBIDDEN", "active Project Founder or Project Manager role is required")
 
 
+def _withdraw_case_proposal(context, case):
+    if case[2] is not None and case[3] is not None:
+        context.repositories.agreements.withdraw_proposed_version(
+            context.project_id, case[2], case[3],
+        )
+
+
 class CreateOnboardingCase:
     def __init__(self, *, id_factory, clock):
         self.id_factory, self.clock = id_factory, clock
@@ -1678,6 +1730,11 @@ class SubmitOnboardingVersion:
         version = _agreement_version(context.repositories, context.project_id, case[2], version_id)
         if version[1] != "DRAFT":
             raise CommandError("DOMAIN_INVARIANT", "only a draft AgreementVersion can be submitted")
+        proposer = _actor_party(
+            context.repositories, context.actor, context.project_id, case[2],
+        )
+        if proposer[1] != "FOUNDER":
+            raise CommandError("FORBIDDEN", "only the Founder AgreementParty may formally propose an AgreementVersion")
         # Validate the immutable economic snapshot before changing the case state.
         # Submission must not create an AWAITING_ACCEPTANCE case that cannot be
         # confirmed or activated because required economics are still absent.
@@ -1693,9 +1750,14 @@ class SubmitOnboardingVersion:
         _confirmation_parameterized_hash(
             context.repositories, version_id, version[2], version[3],
         )
-        context.repositories.onboarding.submit_case_version(
+        if context.repositories.agreements.propose_version(
+            context.project_id, case[2], version_id,
+        ) != 1:
+            raise CommandError("STATE_CONFLICT", "AgreementVersion changed before formal proposal")
+        if context.repositories.onboarding.submit_case_version(
             context.project_id, case_id, version_id, self.clock(),
-        )
+        ) != 1:
+            raise CommandError("STATE_CONFLICT", "OnboardingCase changed before proposal submission")
         _case_event(context, case_id=case_id, from_status=case[4], to_status="AWAITING_ACCEPTANCE",
                     event_type="VERSION_SUBMITTED", event_id_factory=self.id_factory, clock=self.clock,
                     payload_json={"agreement_version_id": version_id.hex()})
@@ -1734,8 +1796,8 @@ class ActivateOnboardingCase:
         if total_parties != 2 or founders != 1 or len(executor) != 1 or executor[0] != candidate[0]:
             raise CommandError("DOMAIN_INVARIANT", "activation requires exactly one Founder and one Executor matching the linked Candidate User")
         version = _agreement_version(context.repositories, context.project_id, case[2], case[3])
-        if version[1] != "DRAFT":
-            raise CommandError("DOMAIN_INVARIANT", "only the submitted draft version can activate")
+        if version[1] != "PROPOSED":
+            raise CommandError("DOMAIN_INVARIANT", "only the immutable proposed version can activate")
         # Reuses the existing bilateral hash verification and immutable repayment-policy gate.
         PublishAgreementVersion(
             id_factory=self.id_factory, clock=self.clock, onboarding_activation=True,
@@ -1776,6 +1838,7 @@ class ExpireOnboardingCase:
             raise CommandError("DOMAIN_INVARIANT", "only a pre-activation case can expire")
         if case[5] is None or case[5] > self.clock():
             raise CommandError("DOMAIN_INVARIANT", "OnboardingCase has no elapsed explicit expiry deadline")
+        _withdraw_case_proposal(context, case)
         context.repositories.onboarding.set_case_status(
             context.project_id, case_id, case[4], "EXPIRED",
             self.clock(), "Explicit deadline elapsed",
@@ -1800,6 +1863,7 @@ class WithdrawOnboardingCase:
             raise CommandError("FORBIDDEN", "only the linked Candidate User can withdraw this case")
         if case[4] not in {"OPEN", "NEGOTIATING", "TERMS_READY", "AWAITING_ACCEPTANCE"}:
             raise CommandError("DOMAIN_INVARIANT", "withdrawal is allowed only before activation")
+        _withdraw_case_proposal(context, case)
         context.repositories.onboarding.set_case_status(
             context.project_id, case_id, case[4], "WITHDRAWN", self.clock(), reason,
         )
@@ -1824,6 +1888,7 @@ class RejectOnboardingCase:
         case = _case_row(context, case_id)
         if case[4] not in {"OPEN", "NEGOTIATING", "TERMS_READY", "AWAITING_ACCEPTANCE"}:
             raise CommandError("DOMAIN_INVARIANT", "only a pre-activation case can be rejected")
+        _withdraw_case_proposal(context, case)
         context.repositories.onboarding.set_case_status(
             context.project_id, case_id, case[4], "REJECTED", self.clock(), reason,
         )
@@ -1844,6 +1909,7 @@ class CancelOnboardingCase:
         case = _case_row(context, case_id)
         if case[4] not in {"OPEN", "NEGOTIATING", "TERMS_READY", "AWAITING_ACCEPTANCE"}:
             raise CommandError("DOMAIN_INVARIANT", "only a pre-activation case can be cancelled")
+        _withdraw_case_proposal(context, case)
         context.repositories.onboarding.set_case_status(
             context.project_id, case_id, case[4], "CANCELLED", self.clock(), reason,
         )
@@ -2211,6 +2277,7 @@ def build_contract_lifecycle_application(
     )
     commands = (
         CommandDefinition(AGREEMENT_CONFIRM, AGREEMENT_CONFIRM, _version_lock, ConfirmAgreementVersion(clock, id_factory=id_factory)),
+        CommandDefinition(AGREEMENT_PROPOSE, AGREEMENT_EDIT_DRAFT, _version_lock, ProposeAgreementAmendmentVersion()),
         CommandDefinition(AGREEMENT_PUBLISH, AGREEMENT_PUBLISH, _version_lock, PublishAgreementVersion(id_factory=id_factory, clock=clock)),
         CommandDefinition("agreement.version.withdraw_draft", AGREEMENT_EDIT_DRAFT, _version_lock, WithdrawAgreementDraftVersion(clock)),
         CommandDefinition(REPAYMENT_POLICY_CONFIGURE, REPAYMENT_POLICY_CONFIGURE, _version_lock, ConfigureRepaymentPolicy(clock)),
