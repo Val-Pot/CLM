@@ -39,6 +39,8 @@ def serve(cmd, cwd, env, bind_port):
             raise TimeoutError('Local test service not ready')
         yield
     finally:
+        if proc.poll() is not None:
+            print(f'Service process exited during test: {cmd!r}, exit={proc.returncode}', file=sys.stderr)
         if proc.poll() is None:
             proc.terminate()
             try:
