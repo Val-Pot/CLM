@@ -147,6 +147,39 @@ class PPAMApplicationClientTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await client.aclose()
 
+    async def test_draft_inclusion_read_is_query_and_decide_is_idempotent_command(self):
+        seen = []
+        def handler(request):
+            body = json.loads(request.content)
+            seen.append((request.url.path, body))
+            return httpx.Response(200, json={
+                "schema_version": "1",
+                "request_id": body["request_id"],
+                "ok": True,
+                "data": {"sessionId": "session-1", "revision": 2},
+            })
+        client = self.client(handler)
+        try:
+            await client.call(
+                "drafts/inclusion/get",
+                {"sessionId": "session-1", "draftVersion": 1},
+                self.identity,
+            )
+            await client.call(
+                "drafts/inclusion/decide",
+                {"sessionId": "session-1", "draftVersion": 1,
+                 "propertyId": "p-language", "decision": "INCLUDE",
+                 "expectedRevision": 1, "reason": None},
+                self.identity,
+                idempotency_key="inclusion-001",
+            )
+            self.assertNotIn("idempotency_key", seen[0][1])
+            self.assertEqual(seen[1][1]["idempotency_key"], "inclusion-001")
+            self.assertEqual(seen[0][0], "/internal/v1/drafts/inclusion/get")
+            self.assertEqual(seen[1][0], "/internal/v1/drafts/inclusion/decide")
+        finally:
+            await client.aclose()
+
     async def test_command_timeout_is_not_retried_and_is_outcome_unknown(self):
         calls = 0
 
