@@ -35,8 +35,7 @@ control or user-visible configuration.
 The client supports only the fixed PPAM v1 routes:
 - Matching run/read and ranking run;
 - negotiation start/read/propose/counterpropose/accept/reject/withdraw/complete;
-- draft compose/read;
-- draft inclusion snapshot read and project-side INCLUDE/EXCLUDE decisions.
+- draft compose/read.
 
 Commands require an idempotency key. Read routes do not accept one. Every
 request carries a UUID request ID, schema version, verified issuer/subject
@@ -70,16 +69,3 @@ The targeted test suite uses an HTTPX in-memory transport. It verifies exact
 body signing, identity provenance, route allow-listing, response correlation,
 safe error mapping and no automatic retry after an ambiguous timeout. The
 workflow uses Python 3.12 and does not access MySQL.
-
-
-## Draft inclusion lifecycle integration
-
-The client and application gateway also support the PPAM draft-inclusion routes:
-
-- `drafts/inclusion/get` is a query and carries no idempotency key.
-- `drafts/inclusion/decide` is a command and requires an idempotency key. The gateway accepts only `INCLUDE` or `EXCLUDE`, a positive expected snapshot revision, and an optional textual reason.
-- The gateway forwards only the authenticated CLM request identity. It does not accept actor, principal, authority, or timestamp fields.
-- PPAM remains the authority for membership, project-principal permission, contractual/mandatory exclusion, revision checks, immutable snapshot persistence, and idempotent replay.
-- A successful decision returns the persisted snapshot summary. The caller must use its returned revision for the next decision; stale revisions are not auto-incremented or retried.
-
-These methods are application-gateway capabilities only. They do not register public MCP tools or create/modify a CLM Agreement.

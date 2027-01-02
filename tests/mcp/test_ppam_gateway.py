@@ -82,19 +82,11 @@ class PPAMGatewayTests(unittest.IsolatedAsyncioTestCase):
             session_id="session-1", draft_id="draft-1",
             draft_version=1, idempotency_key="draft-1", ctx=ctx,
         )
-        await gateway.get_draft_inclusion(
-            session_id="session-1", draft_version=1, ctx=ctx,
-        )
-        await gateway.decide_draft_inclusion(
-            session_id="session-1", draft_version=1, property_id="p-language",
-            decision="INCLUDE", expected_revision=1,
-            idempotency_key="inclusion-1", ctx=ctx,
-        )
 
         self.assertEqual(
             [call[0] for call in fake.calls],
             ["matching/run", "matching/batch", "ranking/run", "ranking/get", "negotiations/start",
-             "negotiations/propose", "drafts/compose", "drafts/inclusion/get", "drafts/inclusion/decide"],
+             "negotiations/propose", "drafts/compose"],
         )
         self.assertTrue(all(call[2] is identity for call in fake.calls))
         self.assertEqual(fake.calls[0][1]["roleAssignmentId"], "role-1")
@@ -102,24 +94,6 @@ class PPAMGatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fake.calls[4][1], {"rankingRunId": "ranking-1", "matchingRunId": "matching-1"})
         self.assertEqual(fake.calls[5][1]["sessionId"], "session-1")
         self.assertEqual(fake.calls[6][1]["draftVersion"], 1)
-        self.assertEqual(fake.calls[7][1], {"sessionId": "session-1", "draftVersion": 1})
-        self.assertEqual(fake.calls[8][1], {"sessionId": "session-1", "draftVersion": 1, "propertyId": "p-language", "decision": "INCLUDE", "expectedRevision": 1, "reason": None})
-        self.assertEqual(fake.calls[8][3], "inclusion-1")
-
-    async def test_draft_inclusion_rejects_invalid_decision_and_revision_before_transport(self):
-        fake = FakeClient()
-        gateway = PPAMApplicationGateway(fake)
-        ctx = FakeContext(VerifiedExternalIdentity("https://issuer.example/", "subject-1"))
-        for decision, revision in (("MAYBE", 1), ("INCLUDE", 0), ("EXCLUDE", True)):
-            with self.subTest(decision=decision, revision=revision):
-                with self.assertRaises(PPAMClientError) as caught:
-                    await gateway.decide_draft_inclusion(
-                        session_id="session-1", draft_version=1, property_id="p-1",
-                        decision=decision, expected_revision=revision,
-                        idempotency_key="bad", ctx=ctx,
-                    )
-                self.assertEqual(caught.exception.code, "INVALID_REQUEST")
-        self.assertEqual(fake.calls, [])
 
     async def test_missing_verified_identity_fails_closed(self):
         fake = FakeClient()

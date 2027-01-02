@@ -129,31 +129,3 @@ class PPAMApplicationGateway:
             "draftId": draft_id,
             "draftVersion": draft_version,
         }, ctx)
-
-    async def get_draft_inclusion(
-        self, *, session_id: str, draft_version: int, ctx,
-    ) -> dict[str, Any]:
-        return await self._call("drafts/inclusion/get", {
-            "sessionId": session_id,
-            "draftVersion": draft_version,
-        }, ctx)
-
-    async def decide_draft_inclusion(
-        self, *, session_id: str, draft_version: int, property_id: str,
-        decision: str, expected_revision: int, idempotency_key: str,
-        ctx, reason: str | None = None,
-    ) -> dict[str, Any]:
-        if decision not in {"INCLUDE", "EXCLUDE"}:
-            raise PPAMClientError("INVALID_REQUEST", "Draft inclusion decision must be INCLUDE or EXCLUDE")
-        if not isinstance(expected_revision, int) or isinstance(expected_revision, bool) or expected_revision < 1:
-            raise PPAMClientError("INVALID_REQUEST", "Draft inclusion expected revision must be a positive integer")
-        if reason is not None and not isinstance(reason, str):
-            raise PPAMClientError("INVALID_REQUEST", "Draft inclusion reason must be text or null")
-        return await self._call("drafts/inclusion/decide", {
-            "sessionId": session_id,
-            "draftVersion": draft_version,
-            "propertyId": property_id,
-            "decision": decision,
-            "expectedRevision": expected_revision,
-            "reason": reason,
-        }, ctx, idempotency_key=idempotency_key)

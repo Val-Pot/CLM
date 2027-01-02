@@ -87,9 +87,9 @@ class PPAMApplicationClient:
         "negotiations/propose", "negotiations/counterpropose",
         "negotiations/accept", "negotiations/reject",
         "negotiations/withdraw", "negotiations/complete",
-        "drafts/compose", "drafts/get", "drafts/inclusion/decide", "drafts/inclusion/get",
+        "drafts/compose", "drafts/get",
     })
-    QUERY_ROUTES = frozenset({"matching/get", "ranking/get", "negotiations/get", "drafts/get", "drafts/inclusion/get"})
+    QUERY_ROUTES = frozenset({"matching/get", "ranking/get", "negotiations/get", "drafts/get"})
 
     def __init__(
         self,
