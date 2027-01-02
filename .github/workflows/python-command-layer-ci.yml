@@ -165,6 +165,7 @@ jobs:
         env:
           CLM_CANDIDATE_SHA: ${{ github.sha }}
           PPAM_CANDIDATE_SHA: ec6c7672a79e381599d3132f90bd0975ed0a4710
+          PPAM_DIAGNOSTICS: '1'
         run: |
           echo "CLM candidate SHA: $CLM_CANDIDATE_SHA"
           echo "PPAM candidate SHA: $PPAM_CANDIDATE_SHA"
