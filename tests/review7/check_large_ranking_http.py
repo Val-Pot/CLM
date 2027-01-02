@@ -155,7 +155,7 @@ def main():
         log_path = str(Path(directory) / "ppam-http.log")
         with serve_with_diagnostics(
             [php, "-d", "display_errors=1", "-d", "log_errors=1",
-             "-d", "memory_limit=512M", "-d", "max_execution_time=120",
+             "-d", "memory_limit=1024M", "-d", "max_execution_time=120",
              "-S", f"127.0.0.1:{port_number}", "-t", "public", "public/index.php"],
             ppam, environment, port_number, log_path,
         ):
