@@ -333,11 +333,17 @@ class ContractLifecycleMCPTests(unittest.IsolatedAsyncioTestCase):
                 {"agreement_id": agreement}, query=True,
             )
             self.assertEqual(proposed["data"]["version_status"], "PROPOSED")
-            with self.assertRaises(sqlite3.IntegrityError):
-                self.fixture.db.execute(
-                    "UPDATE agreement_versions SET raw_agreed_text=? WHERE agreement_version_id=?",
-                    ("mutated after proposal", uuid.UUID(version).bytes),
-                )
+            try:
+                with self.assertRaises(sqlite3.IntegrityError):
+                    self.fixture.db.execute(
+                        "UPDATE agreement_versions SET raw_agreed_text=? WHERE agreement_version_id=?",
+                        ("mutated after proposal", uuid.UUID(version).bytes),
+                    )
+            finally:
+                # SQLite RAISE(ABORT) aborts the statement, not the surrounding
+                # implicit transaction. Release it before the next Command Layer
+                # Unit of Work uses this shared test connection.
+                self.fixture.db.rollback()
             blocked_edit = await founder.call_tool(
                 "clm.contract.configure_repayment_policy",
                 {"project_id": project, "payload": {
