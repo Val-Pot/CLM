@@ -861,8 +861,12 @@ class ContractLifecycleE2ETests(unittest.TestCase):
         )
         for command_name in denied_economic_commands:
             with self.subTest(project_manager_command=command_name):
+                payload = (
+                    {"agreement_id": self.agreement, "agreement_version_id": self.version}
+                    if command_name == AGREEMENT_PROPOSE else {}
+                )
                 with self.assertRaises(CommandError) as denied:
-                    self.call_as(manager_user, command_name, {})
+                    self.call_as(manager_user, command_name, payload)
                 self.assertEqual(denied.exception.code, "FORBIDDEN")
         with self.assertRaises(CommandError):
             self.app.query_endpoint.handle(finance, observer)
