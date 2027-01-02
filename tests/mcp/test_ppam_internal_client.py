@@ -38,6 +38,22 @@ class PPAMApplicationClientTests(unittest.IsolatedAsyncioTestCase):
             http_client=http,
         )
 
+    def test_allows_fixed_private_compose_endpoint(self):
+        config = PPAMClientConfig("http://ppam:8080", TOKEN, SECRET)
+        self.assertEqual(config.base_url, "http://ppam:8080")
+
+    def test_rejects_non_private_plain_http_endpoints(self):
+        for url in (
+            "http://ppam:8081",
+            "http://example.internal:8080",
+            "http://localhost:8080",
+            "http://ppam:8080/other",
+            "http://user:pass@ppam:8080",
+        ):
+            with self.subTest(url=url):
+                with self.assertRaises(ValueError):
+                    PPAMClientConfig(url, TOKEN, SECRET)
+
     async def test_request_is_signed_and_uses_only_verified_identity(self):
         def handler(request):
             raw = request.content
