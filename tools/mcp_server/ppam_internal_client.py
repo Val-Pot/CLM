@@ -106,6 +106,7 @@ class PPAMApplicationClient:
             ),
             limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
             follow_redirects=False,
+            trust_env=False,
         )
 
     @classmethod
@@ -206,16 +207,16 @@ class PPAMApplicationClient:
                     "X-CLM-Signature": f"sha256={signature}",
                 },
             )
-        except httpx.TimeoutException:
+        except httpx.TimeoutException as error:
             raise PPAMClientError(
                 "OUTCOME_UNKNOWN",
-                "PPAM response timed out; the command may have committed",
+                f"PPAM response timed out ({type(error).__name__}); the command may have committed",
                 retryable=False,
             ) from None
-        except httpx.HTTPError:
+        except httpx.HTTPError as error:
             raise PPAMClientError(
                 "OUTCOME_UNKNOWN",
-                "PPAM transport failed; the command may have committed",
+                f"PPAM transport failed ({type(error).__name__}); the command may have committed",
                 retryable=False,
             ) from None
 

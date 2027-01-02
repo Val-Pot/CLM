@@ -165,6 +165,7 @@ class PPAMApplicationClientTests(unittest.IsolatedAsyncioTestCase):
                     idempotency_key="complete-001",
                 )
             self.assertEqual(caught.exception.code, "OUTCOME_UNKNOWN")
+            self.assertIn("ReadTimeout", str(caught.exception))
             self.assertFalse(caught.exception.retryable)
             self.assertEqual(calls, 1)
         finally:
