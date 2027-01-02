@@ -159,8 +159,26 @@ jobs:
           coverage: none
       - name: Install CLM MCP test dependencies
         run: python -m pip install -r CLM/requirements-server-pilot.txt
-      - name: Run PPAM application boundary and SQLite lifecycle tests
-        run: php CLM-PPAM/tests/application_boundary.php
+      - name: Run PPAM durable SQLite persistence and domain contracts
+        working-directory: CLM-PPAM
+        run: |
+          php -l src/PPAM.php
+          php -l src/Negotiation.php
+          php -l src/AgreementDraft.php
+          php -l src/LifecyclePersistence.php
+          php -l src/ApplicationBoundary.php
+          php -l public/index.php
+          php tests/disclosure_persistence.php
+          php tests/lifecycle_persistence.php
+          php tests/ranking_persistence.php
+          php tests/run.php
+          php tests/negotiation.php
+          php tests/composer.php
+          php tests/agent_scenarios.php
+          php tests/application_boundary.php
+          php tests/review7_response_budget.php
+          php tests/http_boundary.php
+          php tests/review_checks.php
       - name: Run CLM to PPAM HTTP/MCP bridge regression scenarios
         env:
           CLM_CANDIDATE_SHA: ${{ github.sha }}
